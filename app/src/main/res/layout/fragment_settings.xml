@@ -209,44 +209,65 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="32dp"
                 android:fontFamily="sans-serif-medium"
-                android:text="@string/settings_section_sync"
+                android:text="@string/settings_section_backup"
                 android:textColor="?attr/colorOnBackground"
                 android:textSize="18sp" />
 
-            <LinearLayout
+            <TextView
+                android:text="@string/backup_hint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/settings_sync_toggle_label"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/driveSyncSwitch"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-
-            </LinearLayout>
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/syncNowButton"
+                android:id="@+id/backupSaveFileButton"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginTop="16dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="@string/settings_sync_now"
+                android:text="@string/backup_save_file"
                 android:textAllCaps="false"
                 app:cornerRadius="26dp"
                 app:strokeColor="?attr/colorOutline" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/backupLoadFileButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/backup_load_file"
+                android:textAllCaps="false"
+                app:cornerRadius="26dp"
+                app:strokeColor="?attr/colorOutline" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/backupUndoButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="0dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/backup_undo"
+                android:textAllCaps="false"
+                app:cornerRadius="26dp" />
+
+            <TextView
+                android:id="@+id/backupMessage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="14sp"
+                android:visibility="gone" />
 
             <TextView
                 android:layout_width="match_parent"

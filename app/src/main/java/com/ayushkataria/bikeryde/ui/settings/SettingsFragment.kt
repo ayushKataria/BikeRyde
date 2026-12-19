@@ -17,8 +17,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
 import com.ayushkataria.bikeryde.R
 import com.ayushkataria.bikeryde.media.SubjectDetector
-import com.ayushkataria.bikeryde.ride.MultiDayRideTrackingState
-import com.ayushkataria.bikeryde.ride.RideTrackingState
+import com.ayushkataria.bikeryde.ride.isRideInProgress
 import com.ayushkataria.bikeryde.settings.AiMode
 import com.ayushkataria.bikeryde.settings.ApiKeys
 import com.ayushkataria.bikeryde.settings.AppSettings
@@ -47,10 +46,15 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private lateinit var cloudAiKeyInput: TextInputEditText
     private lateinit var aiModeToggleGroup: MaterialButtonToggleGroup
     private lateinit var unitsToggleGroup: MaterialButtonToggleGroup
-    private lateinit var driveSyncSwitch: MaterialSwitch
     private lateinit var subjectDetectionSwitch: MaterialSwitch
     private lateinit var subjectDetectionStatus: TextView
     private lateinit var subjectDetectionDownloadButton: MaterialButton
+
+    private val backupSection = BackupSection(this) {
+        // Keys being typed aren't part of a backup, so they stay.
+        bindSettings(repository.getSettings().copy(apiKeys = collectSettings().apiKeys))
+        showSubjectHint()
+    }
 
     private val updateViewModel: UpdateViewModel by viewModels()
     private lateinit var updateStatus: TextView
@@ -82,7 +86,6 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         cloudAiKeyInput = view.findViewById(R.id.cloudAiKeyInput)
         aiModeToggleGroup = view.findViewById(R.id.aiModeToggleGroup)
         unitsToggleGroup = view.findViewById(R.id.unitsToggleGroup)
-        driveSyncSwitch = view.findViewById(R.id.driveSyncSwitch)
 
         subjectDetectionSwitch = view.findViewById(R.id.subjectDetectionSwitch)
         subjectDetectionStatus = view.findViewById(R.id.subjectDetectionStatus)
@@ -96,11 +99,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
         subjectDetectionDownloadButton.setOnClickListener { enableSubjectDetection() }
 
+        backupSection.bind(view)
         bindUpdates(view)
 
-        view.findViewById<MaterialButton>(R.id.syncNowButton).setOnClickListener {
-            Toast.makeText(requireContext(), R.string.settings_sync_coming_soon, Toast.LENGTH_SHORT).show()
-        }
         view.findViewById<MaterialButton>(R.id.saveButton).setOnClickListener {
             repository.saveSettings(collectSettings())
             Toast.makeText(requireContext(), R.string.settings_saved_confirmation, Toast.LENGTH_SHORT).show()
@@ -293,7 +294,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
     /** Installing kills the app, which would end GPS tracking mid-ride. */
     private fun isBlockedByRide(): Boolean {
-        val riding = RideTrackingState.state.value.isActive || MultiDayRideTrackingState.state.value.isDayActive
+        val riding = isRideInProgress()
         if (riding) Toast.makeText(requireContext(), R.string.settings_update_ride_active, Toast.LENGTH_LONG).show()
         return riding
     }
@@ -307,7 +308,6 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         unitsToggleGroup.check(
             if (settings.units == Units.MI) R.id.unitsMiButton else R.id.unitsKmButton
         )
-        driveSyncSwitch.isChecked = settings.driveSyncEnabled
         subjectDetectionSwitch.isChecked = settings.subjectDetectionEnabled
     }
 
@@ -317,7 +317,6 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             cloudAiKey = cloudAiKeyInput.text?.toString()?.trim()?.ifEmpty { null }
         ),
         aiMode = if (aiModeToggleGroup.checkedButtonId == R.id.aiModeCloudButton) AiMode.CLOUD else AiMode.LOCAL,
-        driveSyncEnabled = driveSyncSwitch.isChecked,
         units = if (unitsToggleGroup.checkedButtonId == R.id.unitsMiButton) Units.MI else Units.KM,
         subjectDetectionEnabled = subjectDetectionSwitch.isChecked
     )

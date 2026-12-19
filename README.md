@@ -15,7 +15,7 @@ Early development. Build order follows the phases in the spec doc:
 2. Multi-day tracking + video export — **done**
 3. Photo backgrounds + animation polish — **done** (see [Known gaps](#known-gaps))
 4. AI ride planning — not started
-5. Google Drive sync — not started
+5. Backup — **done** (manual, to a file the rider can keep in Google Drive; no built-in sync)
 
 ## Implemented vs planned features
 
@@ -37,6 +37,7 @@ Early development. Build order follows the phases in the spec doc:
 - Local settings for units, AI mode, and API key fields (stored in plain
   `SharedPreferences` today, not yet encrypted)
 - In-app updates from GitHub releases (`AppUpdater`)
+- Manual backup to a file, and restore (`BackupFile`, `BackupRepository`)
 - Onboarding flow
 
 ### Planned / not yet implemented
@@ -44,7 +45,6 @@ Early development. Build order follows the phases in the spec doc:
 - AI-assisted ride planning (currently a "Coming soon" placeholder screen)
 - On-device AI planning via MediaPipe LLM Inference (Gemma), with a cloud AI toggle
 - Weather and places lookups via Open-Meteo and OpenStreetMap Nominatim/Overpass
-- Google Drive sync for multi-device backup/restore
 - `EncryptedSharedPreferences` for API key storage (design spec §5.7; currently plain
   `SharedPreferences`)
 
@@ -77,7 +77,6 @@ Planned (per the design spec, not yet wired in):
 
 - MediaPipe LLM Inference API (Gemma) for on-device AI planning, with a cloud AI toggle
 - Open-Meteo and OpenStreetMap Nominatim/Overpass for weather and places (free, no key required)
-- Google Drive REST API for optional multi-device sync
 
 ## Requirements
 
@@ -101,7 +100,8 @@ Planned (per the design spec, not yet wired in):
 # run unit tests
 ./gradlew test
 
-# run instrumented tests on a connected device
+# run instrumented tests on an emulator. Not on a phone with rides you want to keep: Gradle
+# uninstalls the app afterwards, which deletes its data
 ./gradlew connectedAndroidTest
 ```
 
@@ -131,6 +131,13 @@ keytool -genkeypair -v -keystore bikeryde-release.jks -alias bikeryde -keyalg RS
 
 Keep the keystore out of the repo and back it up. Android only installs an update signed with the
 same key, so losing it means uninstalling the app, and its local ride data, to move to a new one.
+
+## Backups
+
+Settings > Backup saves all rides, fuel logs and settings as one gzipped JSON file (`BackupFile`),
+wherever the rider chooses in Android's file picker, which can include cloud apps like Google Drive.
+Restoring replaces the data on the phone, and can be undone. API keys and rendered images/videos
+aren't included. Expect roughly 45 KB per hour of riding.
 
 ## API keys
 

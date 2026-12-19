@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Back up your rides, fuel logs and settings to a file, and restore them on any phone.
+- Undo a restore if you picked the wrong backup.
+
 ## 0.2.0
 
 - Check for updates in Settings, and install new versions without leaving the app.

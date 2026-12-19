@@ -4,12 +4,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.annotation.VisibleForTesting
 
 /**
  * Raw SQLite storage for ride tracking data (rides, ride days, stops, GPS points), matching the
  * Ride -> RideDay -> {Stop, GpsPoint} shape from the design doc's data model. Kept as plain SQLite
  * rather than Room so the persistence layer has no extra build-toolchain dependency (annotation
  * processing) beyond what's already wired into this project.
+ *
+ * A new table also has to be added to [com.ayushkataria.bikeryde.backup.BackupFile] to be backed up.
  *
  * Obtain instances via [getInstance], never the constructor directly — [SQLiteOpenHelper] opens
  * its own connection pool per instance, and every repository ([com.ayushkataria.bikeryde.ride.RideRepository],
@@ -18,7 +21,8 @@ import android.database.sqlite.SQLiteOpenHelper
  * each of those created (and never closed) its own helper/connection pool, which Android's
  * finalizer eventually flags as a leaked `SQLiteConnectionPool`.
  */
-class RideDbHelper private constructor(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class RideDbHelper private constructor(context: Context, name: String?) :
+    SQLiteOpenHelper(context, name, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -127,8 +131,12 @@ class RideDbHelper private constructor(context: Context) : SQLiteOpenHelper(cont
         /** The one shared instance for the whole process — safe to call from any thread. */
         fun getInstance(context: Context): RideDbHelper =
             instance ?: synchronized(this) {
-                instance ?: RideDbHelper(context.applicationContext).also { instance = it }
+                instance ?: RideDbHelper(context.applicationContext, DB_NAME).also { instance = it }
             }
+
+        /** A throwaway empty database, so that tests never touch the rider's real one. */
+        @VisibleForTesting
+        internal fun inMemory(context: Context): RideDbHelper = RideDbHelper(context, name = null)
     }
 }
 

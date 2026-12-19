@@ -41,10 +41,9 @@
 
     <!-- Onboarding -->
     <string name="onboarding_title">Welcome to BikeRyde</string>
-    <string name="onboarding_subtitle">A local-first ride tracker. Your data stays on this device unless you choose to sync it.</string>
+    <string name="onboarding_subtitle">A local-first ride tracker. Your data stays on this device unless you choose to back it up.</string>
     <string name="onboarding_start_fresh">Start Fresh</string>
-    <string name="onboarding_import_drive">Import from Google Drive</string>
-    <string name="onboarding_import_coming_soon">Google Drive import is coming soon. Starting fresh for now.</string>
+    <string name="onboarding_restore_backup">Restore a Backup</string>
 
     <!-- Home -->
     <string name="home_subtitle">What do you want to do?</string>
@@ -185,10 +184,41 @@
     <string name="settings_subject_missing">Not downloaded yet, so Auto looks for the emptiest part of the photo for now.</string>
     <string name="settings_subject_failed">The download didn\'t finish. Check your connection and try again.</string>
     <string name="settings_subject_no_play_services">This needs an up-to-date Google Play services on your phone.</string>
-    <string name="settings_section_sync">Google Drive sync</string>
-    <string name="settings_sync_toggle_label">Sync rides, fuel logs, and plans to Drive</string>
-    <string name="settings_sync_now">Sync now</string>
-    <string name="settings_sync_coming_soon">Google Drive sync is coming soon.</string>
+    <string name="settings_section_backup">Backup</string>
+    <string name="backup_hint">Save your rides, fuel logs and settings to a file, on this phone or in a cloud app like Google Drive. API keys, images and videos aren\'t included.</string>
+    <string name="backup_restore">Restore</string>
+    <string name="backup_save_file">Save to a file</string>
+    <string name="backup_load_file">Load from a file</string>
+    <string name="backup_undo">Undo last restore</string>
+    <string name="backup_saving">Backing up…</string>
+    <string name="backup_checking">Checking the backup…</string>
+    <string name="backup_restoring">Restoring… Keep the app open.</string>
+    <plurals name="backup_rides">
+        <item quantity="one">%1$d ride</item>
+        <item quantity="other">%1$d rides</item>
+    </plurals>
+    <plurals name="backup_fuel_logs">
+        <item quantity="one">%1$d fuel log</item>
+        <item quantity="other">%1$d fuel logs</item>
+    </plurals>
+    <string name="backup_contents_format">%1$s and %2$s</string>
+    <string name="backup_file_saved_format">Saved %1$s to the file.</string>
+    <string name="backup_restored_format">Restored %1$s.</string>
+    <string name="backup_undone">Your data is back to how it was before the last restore.</string>
+    <string name="backup_confirm_title">Restore this backup?</string>
+    <string name="backup_confirm_contents_format">Backup from %1$s with %2$s.</string>
+    <string name="backup_confirm_empty">This replaces the data and settings on this phone.</string>
+    <plurals name="backup_confirm_replace">
+        <item quantity="one">This replaces the %1$d ride on this phone, along with your fuel logs and settings. Images and videos of a ride that isn\'t in the backup are deleted.</item>
+        <item quantity="other">This replaces all %1$d rides on this phone, along with your fuel logs and settings. Images and videos of rides that aren\'t in the backup are deleted.</item>
+    </plurals>
+    <string name="backup_undo_title">Undo the last restore?</string>
+    <string name="backup_undo_message">This brings back the rides, fuel logs and settings from before it. Anything you recorded since then is replaced.</string>
+    <string name="backup_ride_active">Finish your ride first, then back up or restore.</string>
+    <string name="backup_error_damaged">This isn\'t a complete BikeRyde backup. Nothing was changed.</string>
+    <string name="backup_error_too_new">This backup is from a newer version of BikeRyde. Update the app, then try again.</string>
+    <string name="backup_error_file">The file couldn\'t be saved or opened. Check your free space and connection, then try again.</string>
+    <string name="backup_error_other_format">That didn\'t work: %1$s</string>
     <string name="settings_section_updates">App updates</string>
     <string name="settings_update_installed_format">Version %1$s is installed.</string>
     <string name="settings_update_check">Check for updates</string>

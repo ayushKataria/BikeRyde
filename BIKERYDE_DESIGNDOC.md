@@ -15,7 +15,7 @@ no backend, no hosting cost. Native Android app built in Kotlin.
 - Manual fuel log (odo, liters, cost) with mileage/cost trends
 - AI-assisted planning (weather, food/sightseeing/lodging suggestions placed along the actual
   route) using local or cloud model
-- Zero backend, zero hosting cost — local storage + optional user-owned Google Drive sync
+- Zero backend, zero hosting cost — local storage + manual backup to a file
 - User brings their own API keys; app never holds or proxies shared credentials
 
 **Non-goals (v1)**
@@ -55,9 +55,9 @@ no backend, no hosting cost. Native Android app built in Kotlin.
                        │
      ┌─────────────────┼──────────────────┬──────────────────┐
      v                 v                  v                  v
-Google Drive API   Weather/Places API   Routing API       Cloud AI API
-(optional sync,     (BYO key or free    (OSRM/OpenRoute-  (BYO key,
- user's account)     tier)               Service, free)    optional)
+Backup file        Weather/Places API   Routing API       Cloud AI API
+(user picks         (BYO key or free    (OSRM/OpenRoute-  (BYO key,
+  where it goes)     tier)               Service, free)    optional)
 ```
 
 No backend server anywhere — every external call is made directly from the device using the
@@ -83,7 +83,7 @@ user's own credentials, and native Android APIs are used directly with no cross-
 | Weather | Open-Meteo (free, no key) or BYO key provider | Retrofit client |
 | Places / geocoding | OpenStreetMap Nominatim/Overpass (free) or BYO Google Places key | |
 | Routing / directions | OSRM public server (free, no key) or BYO OpenRouteService key (free tier, higher limits) | Route geometry + cumulative distance between waypoints — lets planning place a suggestion "40km into the ride" rather than just "near the destination" |
-| Cloud sync (optional) | Google Drive REST API via Google Identity Services | File-scope OAuth, not app login |
+| Backup | Gzipped JSON file through Android's file picker | Can be kept in a cloud app; no sign-in |
 | Notifications | `NotificationCompat`, `WorkManager` for background render jobs | |
 | Networking | Retrofit + OkHttp | |
 | Async | Kotlin Coroutines + Flow | |
@@ -146,7 +146,7 @@ suggestions (JSON: food/sightseeing/lodging), generatedBy (LOCAL | CLOUD)
 **AppSettings** (`SharedPreferences`, not SQLite, for key-value settings)
 ```
 apiKeys (weather, places, routing, aiCloud) — stored via EncryptedSharedPreferences,
-aiMode (LOCAL | CLOUD), driveSyncEnabled (Boolean), units (KM | MI)
+aiMode (LOCAL | CLOUD), units (KM | MI)
 ```
 
 ---
@@ -206,17 +206,17 @@ aiMode (LOCAL | CLOUD), driveSyncEnabled (Boolean), units (KM | MI)
 - **Cloud mode (toggle):** sends the same structured payload to the user's configured cloud AI provider for a stronger answer
 
 ### 5.6 Onboarding & key management
-- First open: **Import from Google Drive** or **Start fresh**
-  - Import: Google OAuth (file-scope only via Google Identity Services, not an app login) — pulls a previous export/sync file
+- First open: **Restore a backup** or **Start fresh**
+  - Restore: loads a backup file the user picks (§5.7)
   - Start fresh: settings screen walkthrough where the user optionally adds their own keys (weather, places, routing, cloud AI), each field linking to "how to get this key" instructions
 - No default or shared keys anywhere. Missing a key disables only that specific feature
 - Keys stored via `EncryptedSharedPreferences`, never logged, never included in crash reports
 
-### 5.7 Sync (optional)
-- Google Drive, user's own account, app-scoped file access (Drive `appDataFolder` or a user-visible dedicated folder)
-- Manual "Sync now" button plus optional sync-on-app-open
-- Structured data (rides, fuel logs, plans) synced as a JSON export from SQLite; photos/videos optionally included if the user allows larger uploads
-- Last-write-wins; single-user multi-device use, not real-time collaboration
+### 5.7 Backup
+- Built as manual backup to a file and restore, rather than sync; see Backups in `README.md`
+- No Google sign-in: the user picks where the file goes, which can be their Google Drive app
+- Rides, fuel logs and settings as a JSON export from SQLite; API keys, photos and videos are left out
+- Restoring replaces the data on the phone, and can be undone
 
 ---
 
@@ -227,7 +227,6 @@ aiMode (LOCAL | CLOUD), driveSyncEnabled (Boolean), units (KM | MI)
 - `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_LOCATION` (Android 14+ requires typed foreground service permissions)
 - `POST_NOTIFICATIONS` (Android 13+)
 - Media/storage access for saving photos and exported videos (scoped storage, no broad storage permission needed on modern Android)
-- Google account access only if Drive sync is enabled (file scope, not full account)
 
 **Notifications**
 - "Trip in progress" — persistent, foreground-service backed, while any day-segment is active
@@ -243,7 +242,7 @@ aiMode (LOCAL | CLOUD), driveSyncEnabled (Boolean), units (KM | MI)
 2. **Multi-day tracking + video export** — start/pause/end day actions, trip stitching, WorkManager render job + notifications, stop-name labeling
 3. **Photo backgrounds + animation polish** — background layering in render engine, 1080p60/30 tuning across device tiers
 4. **AI ride planning** — weather/places integration, local Gemma pipeline via MediaPipe, cloud toggle
-5. **Google Drive sync** — import/export flow, first-run onboarding
+5. **Backup** — save to and restore from a file, first-run onboarding
 
 ---
 
