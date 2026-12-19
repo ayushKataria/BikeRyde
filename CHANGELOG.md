@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- A new Map design for ride images and videos: your route glowing on a dark map, with the stats underneath. No photo needed.
+- Choose between a glowing orange route and one colored by your speed.
+- The map needs an internet connection the first time you use it for an area. After that it usually works offline too.
+- The app is a bigger download than before, because it now includes the map.
+
 ## 0.3.0
 
 - Back up your rides, fuel logs and settings to a file, and restore them on any phone.

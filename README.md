@@ -32,6 +32,9 @@ Early development. Build order follows the phases in the spec doc:
 - Photo backgrounds on rendered output: a cover photo for a static image, per-stop photos
   (crossfaded) for a single-day video, and per-day photos plus optional day captions for a
   multi-day video (`RenderEditFragment`, `RouteFrameDrawer`)
+- A map design for rendered output (`MapDesignRender`), with the map itself drawn by MapLibre from
+  free OpenFreeMap and AWS Terrain Tiles data (`MapBackdropLoader`, `assets/map_style.json`). In an
+  emulator, map labels only get the right colors with `-gpu host`
 - Fuel log tracking with fill-up entries and a mileage trend chart (`FuelLogFragment`,
   `TrendLineChartView`)
 - Local settings for units, AI mode, and API key fields (stored in plain

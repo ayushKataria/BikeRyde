@@ -78,6 +78,7 @@ user's own credentials, and native Android APIs are used directly with no cross-
 | Local blobs | App-scoped internal storage (`filesDir`) | Photos, rendered videos, cached geocode results |
 | Background GPS | `FusedLocationProviderClient` + `ForegroundService` | Persistent notification while tracking, per Android background-location requirements |
 | Video rendering | `MediaCodec` / Media3 Transformer (hardware-accelerated) | Target 1080p60, fallback 1080p30 on devices without hardware support |
+| Map | MapLibre Native (its OpenGL build), OpenFreeMap (OpenStreetMap data), Terrain Tiles on AWS | Free, no key. The providers see which area is loaded, not the route |
 | Local AI | MediaPipe LLM Inference API (Gemma) | First-class Kotlin support, on-device |
 | Cloud AI (optional) | Retrofit/OkHttp client to Claude API (or user's chosen provider) | BYO key, toggle in settings |
 | Weather | Open-Meteo (free, no key) or BYO key provider | Retrofit client |
@@ -176,9 +177,10 @@ aiMode (LOCAL | CLOUD), units (KM | MI)
 
 ### 5.3 Graphics & video rendering
 - Available for both single-day and multi-day rides
-- **Designs** (image and video): *Stats* — route and stats fill the frame over a darkened photo; *Photo* — undimmed photo with a compact route + stats block. Each is a `PreparedRender` subclass chosen by `RenderDesign`
+- **Designs** (image and video): *Stats* — route and stats fill the frame over a darkened photo; *Photo* — undimmed photo with a compact route + stats block; *Map* — the route glowing on a dark map, with the stats underneath and no photos. Each is a `PreparedRender` subclass chosen by `RenderDesign`
 - **Photo design placement**: photos are scored on-device for detail, and the block goes over the calmest area (one spot for a whole video), with a manual Top/Middle/Bottom override. ML Kit subject segmentation is an opt-in setting that also avoids the bike/rider; its model is only ever downloaded through Google Play services
-- **Route color**: by speed, relative to the ride's own range (by progress if speeds weren't recorded)
+- **Map design**: one MapLibre snapshot per render, zoomed to fit the ride, with the route drawn on top in the same Web Mercator projection (`MapCamera`). Loaded areas stay cached for offline use. The credits drawn on it are required by the map's providers. Country borders are hidden on purpose, since disputed ones differ from country to country
+- **Route color**: by speed, relative to the ride's own range (by progress if speeds weren't recorded). The map design uses orange unless the rider picks speed colors
 - **Static image**: composited on-demand via `android.graphics.Canvas`/`Bitmap` drawing — route map + stats overlay, near-instant
 - **Animated video**: queued as a `WorkManager` background job
   - `ForegroundService` + persistent notification: "Rendering ride video… 42%"
