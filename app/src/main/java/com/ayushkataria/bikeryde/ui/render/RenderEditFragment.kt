@@ -12,6 +12,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
@@ -37,6 +38,7 @@ import com.ayushkataria.bikeryde.ride.RideDayType
 import com.ayushkataria.bikeryde.ride.RideEventAction
 import com.ayushkataria.bikeryde.ui.render.RenderEditViewModel.Event
 import com.ayushkataria.bikeryde.ui.render.RenderEditViewModel.PickTarget
+import com.ayushkataria.bikeryde.ui.render.RenderEditViewModel.PreviewStatus
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.checkbox.MaterialCheckBox
@@ -68,10 +70,14 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
     private val rideId: Long get() = viewModel.rideId
 
     private lateinit var designPreview: ImageView
+    private lateinit var previewProgress: View
+    private lateinit var previewMessage: TextView
     private lateinit var designHint: TextView
     private lateinit var photoDesignSection: View
     private lateinit var showStopsSwitch: MaterialSwitch
+    private lateinit var speedColorsSwitch: MaterialSwitch
     private lateinit var stopsSectionViews: List<View>
+    private lateinit var coverSectionLabel: View
     private lateinit var coverImageCard: View
     private lateinit var coverImagePreview: ImageView
     private lateinit var coverImageButton: MaterialButton
@@ -81,6 +87,8 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
     private lateinit var videoLengthValueText: TextView
     private lateinit var videoLengthSlider: Slider
     private lateinit var daySection: View
+    private lateinit var daysSectionTitle: TextView
+    private lateinit var daysSectionHint: TextView
     private lateinit var dayLabelsCheckbox: MaterialCheckBox
     private lateinit var daysContainer: ViewGroup
     private lateinit var stopsContainer: ViewGroup
@@ -105,6 +113,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         )
         view.findViewById<View>(R.id.topBarBack).setOnClickListener { findNavController().navigateUp() }
 
+        coverSectionLabel = view.findViewById(R.id.coverSectionLabel)
         coverImageCard = view.findViewById(R.id.coverImageCard)
         coverImagePreview = view.findViewById(R.id.coverImagePreview)
         coverImageButton = view.findViewById(R.id.coverImageButton)
@@ -114,14 +123,19 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         videoLengthValueText = view.findViewById(R.id.videoLengthValueText)
         videoLengthSlider = view.findViewById(R.id.videoLengthSlider)
         daySection = view.findViewById(R.id.daySection)
+        daysSectionTitle = view.findViewById(R.id.daysSectionTitle)
+        daysSectionHint = view.findViewById(R.id.daysSectionHint)
         dayLabelsCheckbox = view.findViewById(R.id.dayLabelsCheckbox)
         daysContainer = view.findViewById(R.id.daysContainer)
         stopsContainer = view.findViewById(R.id.stopsContainer)
         generateButton = view.findViewById(R.id.generateButton)
         designPreview = view.findViewById(R.id.designPreview)
+        previewProgress = view.findViewById(R.id.designPreviewProgress)
+        previewMessage = view.findViewById(R.id.designPreviewMessage)
         designHint = view.findViewById(R.id.designHint)
         photoDesignSection = view.findViewById(R.id.photoDesignSection)
         showStopsSwitch = view.findViewById(R.id.showStopsSwitch)
+        speedColorsSwitch = view.findViewById(R.id.speedColorsSwitch)
         stopsSectionViews = listOf<View>(
             view.findViewById(R.id.stopsSectionLabel),
             view.findViewById(R.id.stopsSectionHint),
@@ -129,13 +143,13 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         )
 
         val isVideo = renderType == RenderType.VIDEO
-        coverImageCard.visibility = if (isVideo) View.GONE else View.VISIBLE
         videoLengthSection.visibility = if (isVideo) View.VISIBLE else View.GONE
         generateButton.setText(R.string.render_edit_generate)
 
         coverImageButton.setOnClickListener { launchPicker(PickTarget.Cover) }
         coverImageRemoveButton.setOnClickListener { clearCoverImage() }
         generateButton.setOnClickListener { onGenerateClicked() }
+        previewMessage.setOnClickListener { viewModel.refreshPreview() }
 
         // Restore saved state into the controls *before* attaching listeners, so restoring
         // doesn't get recorded back as a new edit.
@@ -163,7 +177,19 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
                 launch { viewModel.isRendering.collect { generateButton.isEnabled = !it } }
                 launch { viewModel.events.collect(::onEvent) }
                 launch { viewModel.preview.collect { designPreview.setImageBitmap(it) } }
+                launch { viewModel.previewStatus.collect(::showPreviewStatus) }
             }
+        }
+    }
+
+    private fun showPreviewStatus(status: PreviewStatus) {
+        previewProgress.visibility = if (status == PreviewStatus.LOADING) View.VISIBLE else View.GONE
+        previewMessage.visibility = if (status == PreviewStatus.MAP_UNAVAILABLE) View.VISIBLE else View.GONE
+        // Whatever is still shown is from before the last change.
+        designPreview.alpha = when (status) {
+            PreviewStatus.UP_TO_DATE -> 1f
+            PreviewStatus.LOADING -> 0.35f
+            PreviewStatus.MAP_UNAVAILABLE -> 0.1f
         }
     }
 
@@ -171,7 +197,8 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         val designGroup = view.findViewById<MaterialButtonToggleGroup>(R.id.designToggleGroup)
         val designButtons = mapOf(
             R.id.designStatsButton to RenderDesign.STATS,
-            R.id.designPhotoButton to RenderDesign.PHOTO
+            R.id.designPhotoButton to RenderDesign.PHOTO,
+            R.id.designMapButton to RenderDesign.MAP
         )
         designGroup.check(designButtons.entries.first { it.value == viewModel.design }.key)
         designGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -195,11 +222,15 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
             viewModel.refreshPreview()
         }
 
-        showStopsSwitch.visibility = if (renderType == RenderType.VIDEO) View.VISIBLE else View.GONE
         showStopsSwitch.isChecked = viewModel.showStops
         showStopsSwitch.setOnCheckedChangeListener { _, isChecked ->
             viewModel.showStops = isChecked
             updateDesignControls()
+            viewModel.refreshPreview()
+        }
+        speedColorsSwitch.isChecked = viewModel.speedColors
+        speedColorsSwitch.setOnCheckedChangeListener { _, isChecked ->
+            viewModel.speedColors = isChecked
             viewModel.refreshPreview()
         }
         updateDesignControls()
@@ -208,16 +239,35 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
     /** Shows only the controls that affect the chosen design. */
     private fun updateDesignControls() {
         val isPhoto = viewModel.design == RenderDesign.PHOTO
+        val isMap = viewModel.design == RenderDesign.MAP
+        val isVideo = renderType == RenderType.VIDEO
         designHint.setText(
-            if (isPhoto) R.string.render_edit_design_photo_hint else R.string.render_edit_design_stats_hint
+            when (viewModel.design) {
+                RenderDesign.STATS -> R.string.render_edit_design_stats_hint
+                RenderDesign.PHOTO -> R.string.render_edit_design_photo_hint
+                RenderDesign.MAP -> R.string.render_edit_design_map_hint
+            }
         )
-        photoDesignSection.visibility = if (isPhoto) View.VISIBLE else View.GONE
+        photoDesignSection.isVisible = isPhoto
+        showStopsSwitch.isVisible = isMap || (isPhoto && isVideo)
+        speedColorsSwitch.isVisible = isMap
 
         // A photo image never names stops. A photo video with stops off doesn't either, but on a
         // single-day ride these rows are also where each stop's photo is picked.
-        val stopRowsMatter = !isPhoto ||
-            (renderType == RenderType.VIDEO && (viewModel.showStops || !viewModel.useDayRows))
-        stopsSectionViews.forEach { it.visibility = if (stopRowsMatter) View.VISIBLE else View.GONE }
+        val stopRowsMatter = when (viewModel.design) {
+            RenderDesign.STATS -> true
+            RenderDesign.PHOTO -> isVideo && (viewModel.showStops || !viewModel.useDayRows)
+            RenderDesign.MAP -> viewModel.showStops
+        }
+        stopsSectionViews.forEach { it.isVisible = stopRowsMatter }
+
+        // The map design has no photos.
+        coverSectionLabel.isVisible = !isMap
+        coverImageCard.isVisible = !isMap && !isVideo
+        videoBackgroundHint.isVisible = !isMap && isVideo && !viewModel.useDayRows
+        (stopThumbnails.values + dayThumbnails.values).forEach { it.isVisible = !isMap }
+        daysSectionTitle.setText(if (isMap) R.string.render_edit_days_section_map else R.string.render_edit_days_section)
+        daysSectionHint.setText(if (isMap) R.string.render_edit_days_hint_map else R.string.render_edit_days_hint)
     }
 
     private fun onEvent(event: Event) {
@@ -226,6 +276,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
             Event.ImagePickFailed -> Toast.makeText(requireContext(), R.string.render_image_failed, Toast.LENGTH_SHORT).show()
             is Event.ImageRenderDone ->
                 navigateToPreview(RenderPreviewFragment.args(rideId, RenderType.IMAGE, event.uri.toString()))
+            Event.MapUnavailable -> Toast.makeText(requireContext(), R.string.render_map_unavailable, Toast.LENGTH_LONG).show()
             Event.ImageRenderFailed -> Toast.makeText(requireContext(), R.string.render_image_failed, Toast.LENGTH_LONG).show()
         }
     }
@@ -237,8 +288,6 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
             updateDesignControls()
             if (viewModel.preview.value == null) viewModel.refreshPreview()
 
-            videoBackgroundHint.visibility =
-                if (renderType == RenderType.VIDEO && !viewModel.useDayRows) View.VISIBLE else View.GONE
             daySection.visibility = if (viewModel.useDayRows) View.VISIBLE else View.GONE
 
             daysContainer.removeAllViews()
@@ -282,6 +331,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
 
         thumbnail.setOnClickListener { launchPicker(PickTarget.Day(day.dayIndex)) }
         dayThumbnails[day.dayIndex] = thumbnail
+        thumbnail.isVisible = viewModel.design != RenderDesign.MAP
         viewModel.dayBackgroundPaths[day.dayIndex]?.let { path -> restoreThumbnail(thumbnail, path) }
 
         // Every row is inflated from the same layout, so its views share one ID and Android's own
@@ -329,7 +379,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
 
         // Once a ride has day rows, photos are assigned per day instead — no per-stop photo picker.
         if (renderType == RenderType.VIDEO && !viewModel.useDayRows) {
-            thumbnail.visibility = View.VISIBLE
+            thumbnail.isVisible = viewModel.design != RenderDesign.MAP
             thumbnail.setOnClickListener { launchPicker(PickTarget.Stop(index)) }
             stopThumbnails[index] = thumbnail
             viewModel.stopBackgroundPaths[index]?.let { path -> restoreThumbnail(thumbnail, path) }
@@ -480,6 +530,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
                     .putInt(VideoRenderWorker.KEY_DURATION_SECONDS, viewModel.videoDurationSeconds)
                     .putString(VideoRenderWorker.KEY_DESIGN, viewModel.design.name)
                     .putBoolean(VideoRenderWorker.KEY_SHOW_STOPS, viewModel.showStops)
+                    .putBoolean(VideoRenderWorker.KEY_SPEED_COLORS, viewModel.speedColors)
                     .putString(VideoRenderWorker.KEY_OVERLAY_POSITION, viewModel.overlayPosition.name)
                     .apply {
                         viewModel.previewedPlacement?.let {

@@ -61,7 +61,7 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
 
         val rideRepository = RideRepository(applicationContext)
         val renderRepository = RenderRepository(applicationContext)
-        val data = RideRenderDataAssembler(rideRepository).assemble(
+        val assembled = RideRenderDataAssembler(rideRepository).assemble(
             rideId = rideId,
             stopNameOverrides = stopNameOverrides,
             stopBackgroundPaths = stopBackgroundPaths,
@@ -72,9 +72,17 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
             design = design,
             showStops = inputData.getBoolean(KEY_SHOW_STOPS, true),
             overlayPosition = overlayPosition,
-            placement = OverlayPlacement.fromFloatArray(inputData.getFloatArray(KEY_PLACEMENT))
+            placement = OverlayPlacement.fromFloatArray(inputData.getFloatArray(KEY_PLACEMENT)),
+            speedColors = inputData.getBoolean(KEY_SPEED_COLORS, false)
         )
-        if (data == null || data.allPoints.size < 2) return Result.failure()
+        if (assembled == null || assembled.allPoints.size < 2) return Result.failure()
+
+        // Before the previous video is deleted below, so that being offline doesn't cost the rider that.
+        val data = try {
+            MapBackdropLoader.resolve(applicationContext, assembled)
+        } catch (e: MapUnavailableException) {
+            return Result.failure(workDataOf(KEY_MAP_UNAVAILABLE to true))
+        }
 
         val recommendedDurationS = VideoDurationRecommender.recommend(data.allStops.size)
         val durationS = inputData.getInt(KEY_DURATION_SECONDS, recommendedDurationS)
@@ -343,6 +351,9 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         const val KEY_RIDE_ID = "rideId"
         const val KEY_PROGRESS = "progress"
         const val KEY_RESULT_URI = "resultUri"
+
+        /** Set on a failed render's output if it was the map that couldn't be loaded. */
+        const val KEY_MAP_UNAVAILABLE = "mapUnavailable"
         /** String array aligned by index to [RideRepository.getEvents]'s order — one custom stop name per entry, empty for none. */
         const val KEY_STOP_NAMES = "stopNames"
         /** String array aligned the same way — one background photo path per stop, empty for none. */
@@ -361,6 +372,7 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         /** A [RenderDesign] name. The three keys after it only matter for [RenderDesign.PHOTO]. */
         const val KEY_DESIGN = "design"
         const val KEY_SHOW_STOPS = "showStops"
+        const val KEY_SPEED_COLORS = "speedColors"
         /** An [OverlayPosition] name — used if [KEY_PLACEMENT] is absent. */
         const val KEY_OVERLAY_POSITION = "overlayPosition"
         /** The placement the rider saw in the preview, as [OverlayPlacement.toFloatArray]. */

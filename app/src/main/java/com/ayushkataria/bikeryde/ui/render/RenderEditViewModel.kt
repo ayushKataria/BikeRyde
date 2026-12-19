@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.ayushkataria.bikeryde.media.BackgroundImageCache
+import com.ayushkataria.bikeryde.media.MapBackdropLoader
+import com.ayushkataria.bikeryde.media.MapUnavailableException
 import com.ayushkataria.bikeryde.media.MergedStop
 import com.ayushkataria.bikeryde.media.OverlayPlacement
 import com.ayushkataria.bikeryde.media.OverlayPlacementResolver
@@ -81,7 +83,10 @@ class RenderEditViewModel(
         object ImagePickFailed : Event()
         data class ImageRenderDone(val uri: Uri) : Event()
         object ImageRenderFailed : Event()
+        object MapUnavailable : Event()
     }
+
+    enum class PreviewStatus { UP_TO_DATE, LOADING, MAP_UNAVAILABLE }
 
     // --- Loaded ride data (read-only to the UI) ---
 
@@ -104,8 +109,11 @@ class RenderEditViewModel(
     var design = RenderDesign.STATS
     var overlayPosition = OverlayPosition.AUTO
 
-    /** The photo design's "Show stops" switch — video only; a photo image never shows them. */
+    /** The "Show stops" switch of the photo and map designs; a photo image never shows them. */
     var showStops = true
+
+    /** The map design's "Color by speed" switch. */
+    var speedColors = false
     var coverImagePath: String? = null
     val stopBackgroundPaths = mutableMapOf<Int, String>()
     val dayBackgroundPaths = mutableMapOf<Int, String>()
@@ -123,6 +131,11 @@ class RenderEditViewModel(
 
     /** The finished frame as it would look with the current edits. Null until first drawn. */
     val preview: StateFlow<Bitmap?> = _preview.asStateFlow()
+
+    private val _previewStatus = MutableStateFlow(PreviewStatus.LOADING)
+
+    /** Whether [preview] shows the current edits; a map can take a while to load, or not load at all. */
+    val previewStatus: StateFlow<PreviewStatus> = _previewStatus.asStateFlow()
 
     /** The placement shown in an up-to-date [preview]; null while one is pending, in which case the
      * render works it out for itself. */
@@ -217,6 +230,7 @@ class RenderEditViewModel(
     fun refreshPreview() {
         if (!loaded) return
         previewedPlacement = null
+        _previewStatus.value = PreviewStatus.LOADING
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
             delay(PREVIEW_DELAY_MS)
@@ -224,10 +238,14 @@ class RenderEditViewModel(
             previewMutex.withLock {
                 try {
                     drawPreview()
+                    _previewStatus.value = PreviewStatus.UP_TO_DATE
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: MapUnavailableException) {
+                    _previewStatus.value = PreviewStatus.MAP_UNAVAILABLE
                 } catch (e: Exception) {
                     // The preview is only an aid — keep the last one, and let Generate report real failures.
+                    _previewStatus.value = PreviewStatus.UP_TO_DATE
                 }
             }
         }
@@ -238,7 +256,7 @@ class RenderEditViewModel(
         previewBackgrounds.retainOnly(data.photoPaths)
         previewBackgrounds.preload(data.photoPaths, PREVIEW_WIDTH, PREVIEW_HEIGHT)
         val placed = OverlayPlacementResolver(getApplication())
-            .resolve(data, previewBackgrounds, PREVIEW_WIDTH, PREVIEW_HEIGHT)
+            .resolve(MapBackdropLoader.resolve(getApplication(), data), previewBackgrounds, PREVIEW_WIDTH, PREVIEW_HEIGHT)
         val bitmap = withContext(Dispatchers.Default) {
             Bitmap.createBitmap(PREVIEW_WIDTH, PREVIEW_HEIGHT, Bitmap.Config.ARGB_8888).also {
                 RouteFrameDrawer.prepare(PREVIEW_WIDTH, PREVIEW_HEIGHT, placed, previewBackgrounds).draw(
@@ -265,13 +283,14 @@ class RenderEditViewModel(
             dayCaptionOverrides = if (useDayRows) rideDays.associate { it.dayIndex to dayCaption(it.dayIndex) } else emptyMap(),
             dayLabelsEnabled = useDayRows && dayLabelsEnabled,
             design = design,
-            showStops = isVideo && showStops,
+            showStops = showStops && (isVideo || design == RenderDesign.MAP),
             overlayPosition = overlayPosition,
-            placement = placement
+            placement = placement,
+            speedColors = speedColors
         )
     }
 
-    /** Renders the static image from the current edits; the result arrives as [Event.ImageRenderDone] or [Event.ImageRenderFailed]. */
+    /** Renders the static image from the current edits; the result arrives as [Event.ImageRenderDone], [Event.ImageRenderFailed] or [Event.MapUnavailable]. */
     fun generateImage() {
         if (_isRendering.value) return
         _isRendering.value = true
@@ -280,6 +299,15 @@ class RenderEditViewModel(
             val renderRepository = RenderRepository(app)
             var renderId: Long? = null
             try {
+                // First, so that being offline doesn't cost the rider the previous image.
+                val data = try {
+                    assembleRenderData(previewedPlacement)?.let { MapBackdropLoader.resolve(app, it) }
+                } catch (e: MapUnavailableException) {
+                    _isRendering.value = false
+                    _events.trySend(Event.MapUnavailable)
+                    return@launch
+                }
+
                 // This render replaces any previous preview for this ride — delete it now rather
                 // than leaving an orphaned preview file behind in app storage.
                 renderRepository.getLatest(rideId, RenderType.IMAGE)?.filePath?.let { path ->
@@ -288,7 +316,6 @@ class RenderEditViewModel(
                 renderId = renderRepository.insertQueued(rideId, RenderType.IMAGE)
                 renderRepository.markProcessing(renderId)
 
-                val data = assembleRenderData(previewedPlacement)
                 val output = data?.let {
                     try {
                         StaticImageRenderer(app).render(it)

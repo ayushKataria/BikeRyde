@@ -62,6 +62,9 @@ internal object RouteSpeedColors {
         return RouteColoring(FloatArray(speedsMps.size) { it / last.toFloat() }) { blend(progressStops, it) }
     }
 
+    /** The whole route in one [color]. */
+    fun solid(pointCount: Int, color: Int): RouteColoring = RouteColoring(FloatArray(pointCount)) { color }
+
     /**
      * Each point's speed as 0 (the ride's slow end) to 1 (its fast end), or null if most points have
      * no recorded speed. Uses the 5th and 95th percentiles, so one GPS spike can't wash out the rest.

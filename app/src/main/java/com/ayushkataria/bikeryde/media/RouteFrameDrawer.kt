@@ -39,7 +39,8 @@ import kotlin.math.min
 object RouteFrameDrawer {
 
     /**
-     * @param data for [RenderDesign.PHOTO], must have been through [OverlayPlacementResolver] first.
+     * @param data for [RenderDesign.PHOTO], must have been through [OverlayPlacementResolver] first;
+     *   for [RenderDesign.MAP], through [MapBackdropLoader].
      * @param backgrounds must already hold every photo in [RideRenderData.photoPaths], preloaded at
      *   [width]x[height].
      */
@@ -47,6 +48,7 @@ object RouteFrameDrawer {
         when (data.design) {
             RenderDesign.STATS -> StatsDesignRender(width, height, data, backgrounds)
             RenderDesign.PHOTO -> PhotoDesignRender(width, height, data, backgrounds)
+            RenderDesign.MAP -> MapDesignRender(width, height, data, backgrounds)
         }
 }
 
@@ -61,6 +63,9 @@ internal object RenderColors {
     val start = Color.parseColor("#39662E")
     val pauseResume = Color.parseColor("#8A5A00")
     val end = Color.parseColor("#BA1A1A")
+    val mapBackground = Color.parseColor("#0A0A0B")
+    val mapRoute = Color.parseColor("#FF6B2C")
+    val mapLabel = Color.parseColor("#1C1C1F")
 }
 
 /** Where a design puts the parts every design shares. */
@@ -74,7 +79,11 @@ internal class RenderGeometry(
     /** ...and off these (the caption bar is added automatically). */
     val labelObstacles: List<RectF>,
     /** Captions are centered in this; the caption bar sits on its bottom edge. */
-    val captionArea: RectF
+    val captionArea: RectF,
+    /** Where a coordinate goes, if the route has to line up with a map rather than fill [routeArea]. */
+    val project: ((RidePoint) -> PointF)? = null,
+    /** Stop labels are light text on dark, instead of the other way round. */
+    val darkLabels: Boolean = false
 )
 
 /** Everything the designs have in common: the route, stops, moving marker, photos and captions. */
@@ -115,8 +124,9 @@ abstract class PreparedRender internal constructor(
     protected val allPoints: List<RidePoint> = data.allPoints
     protected val hasRoute: Boolean = allPoints.size >= 2
 
-    private val viewport = if (hasRoute) RouteProjection.viewportFor(allPoints, geometry.routeArea) else null
-    private val projectedPoints: List<PointF> = viewport?.let { vp -> allPoints.map { vp.project(it) } } ?: emptyList()
+    private val project: ((RidePoint) -> PointF)? =
+        if (hasRoute) geometry.project ?: RouteProjection.viewportFor(allPoints, geometry.routeArea)::project else null
+    protected val projectedPoints: List<PointF> = project?.let { allPoints.map(it) } ?: emptyList()
 
     /** distancePrefixM[i] = cumulative distance from point 0 to point i — an O(1) lookup per
      * frame instead of re-walking every point (with a geodesic distance calc) each time. */
@@ -130,14 +140,22 @@ abstract class PreparedRender internal constructor(
         prefix
     }
 
-    private val coloring = RouteSpeedColors.coloringFor(allPoints.map { it.speedMps })
-    private val routeSegments: List<RouteSegment> = coloring.chunks.map { chunk ->
-        RouteSegment(
-            startIndex = chunk.start,
-            endIndex = chunk.end,
-            color = chunk.color,
-            path = RouteProjection.smoothedPath(projectedPoints, chunk.start, chunk.end)
-        )
+    internal val coloring = if (data.design == RenderDesign.MAP && !data.speedColors) {
+        RouteSpeedColors.solid(allPoints.size, RenderColors.mapRoute)
+    } else {
+        RouteSpeedColors.coloringFor(allPoints.map { it.speedMps })
+    }
+
+    /** Lazy, since a design may draw its route without [drawRoute]. */
+    private val routeSegments: List<RouteSegment> by lazy {
+        coloring.chunks.map { chunk ->
+            RouteSegment(
+                startIndex = chunk.start,
+                endIndex = chunk.end,
+                color = chunk.color,
+                path = RouteProjection.smoothedPath(projectedPoints, chunk.start, chunk.end)
+            )
+        }
     }
 
     /** How far along the animated route (in GPS-point units) a given stop's marker/photo appears —
@@ -148,7 +166,7 @@ abstract class PreparedRender internal constructor(
 
     private val markerRadius = unit * 0.018f
     private val currentPositionRadius = unit * 0.024f
-    private val stopEntries: List<StopEntry> = viewport?.let { vp ->
+    private val stopEntries: List<StopEntry> = project?.let { project ->
         val stops = data.allStops
         stops.mapIndexedNotNull { index, stop ->
             val lat = stop.lat
@@ -156,7 +174,7 @@ abstract class PreparedRender internal constructor(
             if (lat == null || lng == null) return@mapIndexedNotNull null
             StopEntry(
                 revealIndex = stopRevealPointIndex(index, stops.size, allPoints.size),
-                point = vp.project(RidePoint(lat, lng, null)),
+                point = project(RidePoint(lat, lng, null)),
                 color = when (stop.action) {
                     RideEventAction.START -> RenderColors.start
                     RideEventAction.END -> RenderColors.end
@@ -209,12 +227,12 @@ abstract class PreparedRender internal constructor(
         strokeWidth = unit * 0.009f
     }
     private val stopLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = RenderColors.darkText
+        color = if (geometry.darkLabels) RenderColors.lightText else RenderColors.darkText
         textSize = unit * 0.028f
         textAlign = Paint.Align.CENTER
     }
     private val stopLabelBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = RenderColors.background
+        color = if (geometry.darkLabels) RenderColors.mapLabel else RenderColors.background
         alpha = 235
     }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -239,6 +257,11 @@ abstract class PreparedRender internal constructor(
     }
     private val stopLabelPad = markerRadius * 0.5f
 
+    /** Where the caption bar goes, if there are any captions. */
+    private val captionBarArea: RectF? = geometry.captionArea.takeIf { data.hasCaptions }?.let {
+        RectF(it.left, it.bottom - captionBaseTextSize * 2.3f, it.right, it.bottom)
+    }
+
     /**
      * Each stop's label position, laid out once for the whole render (see [StopLabelLayout]) so
      * labels never collide and never move between video frames — parallel to [stopEntries].
@@ -255,10 +278,6 @@ abstract class PreparedRender internal constructor(
                 )
             }
         }
-        val captionObstacles = if (data.hasCaptions) {
-            val area = geometry.captionArea
-            listOf(RectF(area.left, area.bottom - captionBaseTextSize * 2.3f, area.right, area.bottom))
-        } else emptyList()
         val anchors = stopEntries.map { it.point }
         StopLabelLayout.layout(
             anchors = anchors,
@@ -266,9 +285,18 @@ abstract class PreparedRender internal constructor(
             order = stopEntries.indices.sortedBy { if (stopEntries[it].isEndpoint) 0 else 1 },
             markerRadius = markerRadius,
             bounds = geometry.labelBounds,
-            obstacles = geometry.labelObstacles + captionObstacles,
+            obstacles = geometry.labelObstacles + listOfNotNull(captionBarArea),
             routePoints = projectedPoints
         )
+    }
+
+    /** Everything that [drawStops] (or [drawEndpoints], if stops aren't shown) and [drawCaption] ever cover. */
+    protected fun markerAndLabelAreas(): List<RectF> {
+        if (!hasRoute) return emptyList()
+        val markers = if (data.showStops) stopEntries.map { it.point } else listOf(projectedPoints.first(), projectedPoints.last())
+        return markers.map { RectF(it.x - markerRadius, it.y - markerRadius, it.x + markerRadius, it.y + markerRadius) } +
+            (if (data.showStops) labelPlacements.mapNotNull { it?.rect } else emptyList()) +
+            listOfNotNull(captionBarArea)
     }
 
     /** How many route points are drawn at [progress]. */

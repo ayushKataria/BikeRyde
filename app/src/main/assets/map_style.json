@@ -1,0 +1,99 @@
+{
+  "version": 8,
+  "name": "BikeRyde dark. Country borders are left out on purpose: disputed ones are drawn differently from country to country.",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "map": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"},
+    "terrain": {
+      "type": "raster-dem",
+      "tiles": ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+      "encoding": "terrarium",
+      "tileSize": 256,
+      "maxzoom": 13
+    }
+  },
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#151517"}},
+    {"id": "wood", "type": "fill", "source": "map", "source-layer": "landcover",
+      "filter": ["==", ["get", "class"], "wood"],
+      "paint": {"fill-color": "#181c19", "fill-opacity": 0.8, "fill-antialias": false}},
+    {"id": "park", "type": "fill", "source": "map", "source-layer": "landuse",
+      "filter": ["==", ["get", "class"], "park"],
+      "paint": {"fill-color": "#181d19"}},
+    {"id": "residential", "type": "fill", "source": "map", "source-layer": "landuse",
+      "filter": ["==", ["get", "class"], "residential"],
+      "paint": {"fill-color": "#1c1c1f", "fill-opacity": 0.8}},
+    {"id": "hills", "type": "hillshade", "source": "terrain",
+      "paint": {
+        "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 4, 0.55, 12, 0.45],
+        "hillshade-shadow-color": "#000000",
+        "hillshade-highlight-color": "#48484d",
+        "hillshade-accent-color": "#050505"
+      }},
+    {"id": "water", "type": "fill", "source": "map", "source-layer": "water",
+      "filter": ["!=", ["get", "brunnel"], "tunnel"],
+      "paint": {"fill-color": "#070a0f", "fill-antialias": false}},
+    {"id": "waterway", "type": "line", "source": "map", "source-layer": "waterway", "minzoom": 8,
+      "paint": {"line-color": "#0a1018", "line-width": 1.2}},
+    {"id": "building", "type": "fill", "source": "map", "source-layer": "building", "minzoom": 13.5,
+      "paint": {"fill-color": "#222226", "fill-opacity": 0.7}},
+    {"id": "state-border", "type": "line", "source": "map", "source-layer": "boundary",
+      "filter": ["all", ["==", ["get", "admin_level"], 4], ["!=", ["get", "disputed"], 1], ["!=", ["get", "maritime"], 1]],
+      "paint": {"line-color": "#46464c", "line-width": 0.8, "line-dasharray": [3, 2]}},
+    {"id": "road-minor", "type": "line", "source": "map", "source-layer": "transportation", "minzoom": 12,
+      "filter": ["match", ["get", "class"], ["minor", "service", "track"], true, false],
+      "layout": {"line-cap": "round", "line-join": "round"},
+      "paint": {"line-color": "#2b2b2f", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 12, 0.5, 16, 4]}},
+    {"id": "road-tertiary", "type": "line", "source": "map", "source-layer": "transportation", "minzoom": 10,
+      "filter": ["match", ["get", "class"], ["tertiary", "secondary"], true, false],
+      "layout": {"line-cap": "round", "line-join": "round"},
+      "paint": {"line-color": "#343439", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 9, 0.6, 16, 7]}},
+    {"id": "road-primary", "type": "line", "source": "map", "source-layer": "transportation", "minzoom": 7,
+      "filter": ["==", ["get", "class"], "primary"],
+      "layout": {"line-cap": "round", "line-join": "round"},
+      "paint": {"line-color": "#3a3a40", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 7, 0.5, 16, 9]}},
+    {"id": "road-trunk", "type": "line", "source": "map", "source-layer": "transportation", "minzoom": 5,
+      "filter": ["match", ["get", "class"], ["trunk", "motorway"], true, false],
+      "layout": {"line-cap": "round", "line-join": "round"},
+      "paint": {"line-color": "#424249", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 5, 0.5, 16, 11]}},
+    {"id": "village", "type": "symbol", "source": "map", "source-layer": "place", "minzoom": 11,
+      "filter": ["match", ["get", "class"], ["village", "suburb"], true, false],
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]],
+        "text-font": ["Noto Sans Regular"], "text-size": 10, "text-max-width": 7, "text-padding": 8
+      },
+      "paint": {"text-color": "#8a8a90", "text-halo-color": "#101012", "text-halo-width": 1.2}},
+    {"id": "town", "type": "symbol", "source": "map", "source-layer": "place", "minzoom": 7.5,
+      "filter": ["==", ["get", "class"], "town"],
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]],
+        "text-font": ["Noto Sans Regular"], "text-size": 11, "text-max-width": 7, "text-padding": 8,
+        "symbol-sort-key": ["get", "rank"]
+      },
+      "paint": {"text-color": "#a2a2a8", "text-halo-color": "#101012", "text-halo-width": 1.2}},
+    {"id": "state", "type": "symbol", "source": "map", "source-layer": "place", "minzoom": 4.5, "maxzoom": 8,
+      "filter": ["==", ["get", "class"], "state"],
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]],
+        "text-font": ["Noto Sans Regular"], "text-size": 10, "text-transform": "uppercase",
+        "text-letter-spacing": 0.15, "text-max-width": 8, "text-padding": 10
+      },
+      "paint": {"text-color": "#6d6d74", "text-halo-color": "#101012", "text-halo-width": 1}},
+    {"id": "city", "type": "symbol", "source": "map", "source-layer": "place", "minzoom": 3,
+      "filter": ["==", ["get", "class"], "city"],
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]],
+        "text-font": ["Noto Sans Bold"], "text-size": 12.5, "text-max-width": 7, "text-padding": 10,
+        "symbol-sort-key": ["get", "rank"]
+      },
+      "paint": {"text-color": "#c6c6cb", "text-halo-color": "#101012", "text-halo-width": 1.4}},
+    {"id": "country", "type": "symbol", "source": "map", "source-layer": "place", "maxzoom": 6,
+      "filter": ["==", ["get", "class"], "country"],
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]],
+        "text-font": ["Noto Sans Bold"], "text-size": 14, "text-max-width": 7, "text-padding": 10,
+        "symbol-sort-key": ["get", "rank"]
+      },
+      "paint": {"text-color": "#e2e2e6", "text-halo-color": "#101012", "text-halo-width": 1.4}}
+  ]
+}

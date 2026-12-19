@@ -33,8 +33,8 @@ class RideRenderDataAssembler(private val rideRepository: RideRepository) {
      *   here falls back to [defaultDayCaption].
      * @param dayLabelsEnabled the customize screen's "Add day labels" checkbox — when false, every
      *   [RenderDay.caption] is null and nothing is drawn for it, regardless of [dayCaptionOverrides].
-     * @param design which look to draw; [showStops], [overlayPosition] and [placement] only matter
-     *   for [RenderDesign.PHOTO] — see [RideRenderData].
+     * @param design which look to draw; [showStops], [overlayPosition], [placement] and
+     *   [speedColors] only matter for some — see [RideRenderData].
      */
     suspend fun assemble(
         rideId: Long,
@@ -48,7 +48,8 @@ class RideRenderDataAssembler(private val rideRepository: RideRepository) {
         design: RenderDesign = RenderDesign.STATS,
         showStops: Boolean = true,
         overlayPosition: OverlayPosition = OverlayPosition.AUTO,
-        placement: OverlayPlacement? = null
+        placement: OverlayPlacement? = null,
+        speedColors: Boolean = false
     ): RideRenderData? {
         val ride = rideRepository.getRide(rideId) ?: return null
         val rideDays = rideRepository.getRideDays(rideId)
@@ -110,7 +111,8 @@ class RideRenderDataAssembler(private val rideRepository: RideRepository) {
             design = design,
             showStops = showStops,
             overlayPosition = overlayPosition,
-            placement = placement
+            placement = placement,
+            speedColors = speedColors
         )
     }
 

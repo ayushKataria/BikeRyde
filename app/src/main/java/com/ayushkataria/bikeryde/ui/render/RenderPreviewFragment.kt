@@ -131,7 +131,8 @@ class RenderPreviewFragment : Fragment(R.layout.fragment_render_preview) {
                 }
                 WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
                     loadingSpinner.visibility = View.GONE
-                    statusText.setText(R.string.render_failed)
+                    val mapUnavailable = info.outputData.getBoolean(VideoRenderWorker.KEY_MAP_UNAVAILABLE, false)
+                    statusText.setText(if (mapUnavailable) R.string.render_map_unavailable else R.string.render_failed)
                 }
                 else -> {
                     val percent = info.progress.getInt(VideoRenderWorker.KEY_PROGRESS, 0)

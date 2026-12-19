@@ -51,9 +51,10 @@ data class RenderDay(
  * animates past it; a multi-day video crossfades between each [RenderDay.backgroundImagePath],
  * holding on a rest day's photo for a few seconds rather than animating through it.
  *
- * [showStops], [overlayPosition] and [placement] only affect [RenderDesign.PHOTO]. With [showStops]
- * off, only plain start/end dots are drawn. [placement] is null until [OverlayPlacementResolver]
- * has worked out where on the photo(s) the route and stats go.
+ * [overlayPosition] and [placement] only affect [RenderDesign.PHOTO], [speedColors] and [map] only
+ * [RenderDesign.MAP], and [showStops] both: with it off, only plain start/end dots are drawn.
+ * [placement] is null until [OverlayPlacementResolver] has worked out where on the photo(s) the
+ * route and stats go, and [map] until [MapBackdropLoader] has loaded it.
  */
 data class RideRenderData(
     val title: String,
@@ -66,7 +67,9 @@ data class RideRenderData(
     val design: RenderDesign = RenderDesign.STATS,
     val showStops: Boolean = true,
     val overlayPosition: OverlayPosition = OverlayPosition.AUTO,
-    val placement: OverlayPlacement? = null
+    val placement: OverlayPlacement? = null,
+    val speedColors: Boolean = false,
+    val map: MapBackdrop? = null
 ) {
     /** All GPS points across every travel day, in order — the full route shape to draw. Rest days
      * contribute nothing here (they have none), so point indices only ever refer to travel days. */
@@ -77,7 +80,11 @@ data class RideRenderData(
 
     /** Every background photo this render uses, in the order they appear. */
     val photoPaths: List<String>
-        get() = (listOfNotNull(coverImagePath) +
-            allStops.mapNotNull { it.backgroundImagePath } +
-            days.mapNotNull { it.backgroundImagePath }).distinct()
+        get() = if (design == RenderDesign.MAP) {
+            emptyList()
+        } else {
+            (listOfNotNull(coverImagePath) +
+                allStops.mapNotNull { it.backgroundImagePath } +
+                days.mapNotNull { it.backgroundImagePath }).distinct()
+        }
 }

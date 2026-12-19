@@ -21,7 +21,9 @@ enum class RenderDesign {
     /** The route and stats fill the frame; a photo is a darkened backdrop. */
     STATS,
     /** The photo is the subject; a compact route and stats sit over its calmest area. */
-    PHOTO
+    PHOTO,
+    /** A dark map is the subject, with the route glowing on it and the stats underneath. No photos. */
+    MAP
 }
 
 /** Which part of the photo [RenderDesign.PHOTO]'s route and stats may go in. */

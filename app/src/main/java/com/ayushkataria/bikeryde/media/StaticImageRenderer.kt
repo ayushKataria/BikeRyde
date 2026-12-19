@@ -14,11 +14,13 @@ import kotlinx.coroutines.withContext
  */
 class StaticImageRenderer(private val context: Context) {
 
+    /** Throws [MapUnavailableException] if [data]'s design needs a map that can't be loaded. */
     suspend fun render(data: RideRenderData): RenderOutput {
         val backgrounds = BackgroundImageCache()
         val bitmap = try {
             backgrounds.preload(data.photoPaths, WIDTH, HEIGHT)
-            val placed = OverlayPlacementResolver(context).resolve(data, backgrounds, WIDTH, HEIGHT)
+            val placed = OverlayPlacementResolver(context)
+                .resolve(MapBackdropLoader.resolve(context, data), backgrounds, WIDTH, HEIGHT)
             withContext(Dispatchers.Default) {
                 Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).also {
                     RouteFrameDrawer.prepare(WIDTH, HEIGHT, placed, backgrounds).draw(Canvas(it), progress = 1f)

@@ -108,6 +108,7 @@
     <string name="render_save_failed">Couldn\'t save. Please try again.</string>
     <string name="render_not_available">This render isn\'t available yet.</string>
     <string name="render_failed">Rendering failed. Please try again.</string>
+    <string name="render_map_unavailable">Couldn\'t load the map. Check your internet connection.</string>
     <string name="render_progress_format">Rendering… %1$d%%</string>
     <string name="render_image_saved">Image saved to Pictures/BikeRyde</string>
     <string name="render_image_failed">Couldn\'t create the image. Please try again.</string>
@@ -119,8 +120,11 @@
     <string name="render_edit_design_section">Design</string>
     <string name="render_edit_design_stats">Stats</string>
     <string name="render_edit_design_photo">Photo</string>
+    <string name="render_edit_design_map">Map</string>
     <string name="render_edit_design_stats_hint">The route and stats fill the frame, over a darkened photo.</string>
     <string name="render_edit_design_photo_hint">Your photo at full brightness, with a small route and stats on top.</string>
+    <string name="render_edit_design_map_hint">Your route glowing on a dark map, with the stats underneath. Needs an internet connection, unless the area was loaded before.</string>
+    <string name="render_edit_preview_map_unavailable">Couldn\'t load the map. Check your internet connection, then tap to try again.</string>
     <string name="render_edit_preview_description">Preview of the design</string>
     <string name="render_edit_position_section">Route &amp; stats position</string>
     <string name="render_edit_position_hint">Auto looks for the emptiest part of your photo, like open sky.</string>
@@ -129,6 +133,7 @@
     <string name="render_edit_position_middle">Middle</string>
     <string name="render_edit_position_bottom">Bottom</string>
     <string name="render_edit_show_stops">Show stops</string>
+    <string name="render_edit_speed_colors">Color the route by speed</string>
     <string name="render_edit_cover_section">Background Photo</string>
     <string name="render_edit_add_photo">Add Photo</string>
     <string name="render_edit_change_photo">Change Photo</string>
@@ -149,6 +154,8 @@
     <string name="render_edit_add_stop_photo">Add photo</string>
     <string name="render_edit_days_section">Day Photos &amp; Labels</string>
     <string name="render_edit_days_hint">Add one photo per day — it fades in as that day\'s route animates, and holds on a rest day for a few seconds.</string>
+    <string name="render_edit_days_section_map">Day Labels</string>
+    <string name="render_edit_days_hint_map">Show a caption for each day as its part of the route animates.</string>
     <string name="render_edit_day_labels_toggle">Add day labels</string>
     <string name="render_edit_day_caption_hint">Caption</string>
     <string name="render_edit_day_rest_format">Day %1$d · Rest day · %2$s</string>
