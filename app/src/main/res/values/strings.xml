@@ -59,6 +59,11 @@
     <string name="home_card_ride_history_subtitle">Browse past rides and create images or animations for them</string>
     <string name="ride_history_empty">No completed rides yet. Finish a ride to see it here.</string>
     <string name="ride_history_row_subtitle_format">%1$s · %2$s</string>
+    <string name="ride_history_range_format">%1$s – %2$s</string>
+    <string name="ride_history_stat_distance">KM</string>
+    <string name="ride_history_stat_time">TIME</string>
+    <string name="ride_history_stat_avg_speed">AVG</string>
+    <string name="ride_history_stat_top_speed">TOP</string>
     <string name="ride_history_row_menu_description">More options</string>
     <string name="ride_history_action_rename">Rename</string>
     <string name="ride_history_action_delete">Delete</string>

@@ -495,6 +495,46 @@ class RideRepository(context: Context) {
         }
     }
 
+    /**
+     * The rough route and top speed of every completed ride by its id, for the ride history. Rides
+     * without any GPS fixes are left out. Reads all fixes in one go: there can be hundreds of thousands, and
+     * looking them up ride by ride would go through the whole table each time.
+     */
+    suspend fun getRouteSummaries(): Map<Long, RouteSummary> = withContext(Dispatchers.IO) {
+        val db = dbHelper.readableDatabase
+        // In the order the days were ridden, which a combined ride's fixes needn't be stored in.
+        val days = db.rawQuery(
+            """
+            SELECT ride_day.id, ride_day.ride_id
+            FROM ride_day
+            JOIN ride ON ride_day.ride_id = ride.id
+            WHERE ride.status = ?
+            ORDER BY ride_day.day_index ASC
+            """.trimIndent(),
+            arrayOf(RideStatus.COMPLETED.name)
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getLong(1)) }
+        }
+        val samplers = days.associate { (dayId, _) -> dayId to RouteSampler(ROUGH_ROUTE_POINTS_PER_DAY) }
+        val maxSpeeds = HashMap<Long, Float>()
+        db.query("gps_point", arrayOf("ride_day_id", "lat", "lng", "speed"), null, null, null, null, "id ASC").use { cursor ->
+            while (cursor.moveToNext()) {
+                val dayId = cursor.getLong(0)
+                val sampler = samplers[dayId] ?: continue
+                sampler.add(RidePoint(cursor.getDouble(1), cursor.getDouble(2), speedMps = null))
+                if (!cursor.isNull(3)) maxSpeeds[dayId] = maxOf(cursor.getFloat(3), maxSpeeds[dayId] ?: 0f)
+            }
+        }
+        days.groupBy({ it.second }, { it.first })
+            .mapValues { (_, dayIds) ->
+                RouteSummary(
+                    points = dayIds.flatMap { samplers.getValue(it).points },
+                    maxSpeedMps = dayIds.mapNotNull { maxSpeeds[it] }.maxOrNull()
+                )
+            }
+            .filterValues { it.points.isNotEmpty() }
+    }
+
     suspend fun getRide(rideId: Long): Ride? = withContext(Dispatchers.IO) {
         dbHelper.readableDatabase.query(
             "ride", null, "id = ?", arrayOf(rideId.toString()), null, null, null
@@ -780,4 +820,8 @@ class RideRepository(context: Context) {
         distanceKm = getDouble(getColumnIndexOrThrow("distance_km")),
         durationS = getLong(getColumnIndexOrThrow("duration_s"))
     )
+
+    private companion object {
+        const val ROUGH_ROUTE_POINTS_PER_DAY = 200
+    }
 }

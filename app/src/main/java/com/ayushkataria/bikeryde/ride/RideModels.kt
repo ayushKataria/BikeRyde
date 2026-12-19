@@ -27,6 +27,14 @@ data class Ride(
     val title: String? = null
 )
 
+/** What a ride's GPS fixes say about it at a glance — see [RideRepository.getRouteSummaries]. */
+data class RouteSummary(
+    /** The rough shape of the route. */
+    val points: List<RidePoint>,
+    /** The fastest single fix, null if none reported a speed. */
+    val maxSpeedMps: Float?
+)
+
 /** A single logged GPS fix for the live route render — lighter-weight than the full [GpsPoint] model. */
 data class RidePoint(
     val lat: Double,

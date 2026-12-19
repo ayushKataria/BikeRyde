@@ -24,7 +24,7 @@ Early development. Build order follows the phases in the spec doc:
 - Single-day ride tracking with foreground-service GPS logging (`RideTrackingService`)
 - Multi-day ride tracking, including a "still riding?" safety check-in notification
   (`MultiDayRideTrackingService`, `StillRidingWatchdog`, `StillRidingNotifier`)
-- Ride history, ride detail, and stop grouping/renaming along a route
+- Ride history (with each route's rough shape), ride detail, and stop grouping/renaming along a route
 - Static route image rendering (`StaticImageRenderer`, `RouteFrameDrawer`)
 - Animated trip video rendering via `MediaCodec`/`MediaMuxer`, run in the background through
   WorkManager (`VideoRenderWorker`), with stop exclusion and duration customization; targets

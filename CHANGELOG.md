@@ -3,6 +3,7 @@
 ## 0.5.0
 
 - New 3D flyover for Map videos: a camera follows your ride across the real hills and valleys, slows down at your stops, and pulls back at the end to show the whole route. Turn it on under the Map design when you make a video.
+- Ride History cards now show the shape of the route, when you rode, and your distance, time, average speed and top speed.
 - Choose what the last stat in a Map video shows: your max speed, or your elevation as you ride along.
 - Fixed the map being turned slightly, which put the route a little beside the roads.
 - The flyover downloads more map data than the flat map and takes longer to make. Once loaded, an area usually works offline too.
