@@ -1,0 +1,79 @@
+name: Release
+
+# Publishes a signed APK when main has a versionName that has not been released yet. Comparing with
+# the existing releases, not the previous commit, means a failed release is retried by the next push.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for a new version
+        id: version
+        run: |
+          version=$(sed -nE 's/^ *versionName = "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' app/build.gradle.kts)
+          if [ -z "$version" ]; then
+            echo "::error::No MAJOR.MINOR.PATCH versionName found in app/build.gradle.kts"
+            exit 1
+          fi
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qxF "v$version" <<< "$released"; then
+            echo "v$version is already released, nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$version has not been released yet."
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the signing keystore
+        if: steps.version.outputs.new == 'true'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::The RELEASE_KEYSTORE_* secrets are not set, see Releases in README.md"
+            exit 1
+          fi
+          base64 --decode <<< "$RELEASE_KEYSTORE_BASE64" > "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.new == 'true'
+        with:
+          distribution: temurin
+          # Matches toolchainVersion in gradle/gradle-daemon-jvm.properties.
+          java-version: '25'
+          cache: gradle
+
+      - name: Build the signed APK
+        if: steps.version.outputs.new == 'true'
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        # The configuration cache would store the signing passwords on disk.
+        run: sh ./gradlew assembleRelease --no-configuration-cache
+
+      - name: Publish the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          apk="$RUNNER_TEMP/BikeRyde-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "v$VERSION" "$apk" \
+            --target "$GITHUB_SHA" \
+            --title "BikeRyde $VERSION" \
+            --generate-notes

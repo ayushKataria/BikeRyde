@@ -15,3 +15,7 @@
 local.properties
 
 screenshots
+
+# Signing keys
+*.jks
+*.keystore
