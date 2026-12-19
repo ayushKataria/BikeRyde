@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Fixed the "Combine into multi-day ride" button in Ride History cutting off its text when your phone uses large text.
+- Fixed the stats on Ride History cards being cut off with the largest text sizes.
+
 ## 0.5.0
 
 - New 3D flyover for Map videos: a camera follows your ride across the real hills and valleys, slows down at your stops, and pulls back at the end to show the whole route. Turn it on under the Map design when you make a video.

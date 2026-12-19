@@ -15,17 +15,20 @@
         android:maxLines="1"
         android:textColor="?attr/colorOnSurface"
         app:autoSizeMaxTextSize="17sp"
-        app:autoSizeMinTextSize="9sp"
+        app:autoSizeMinTextSize="8dp"
         app:autoSizeTextType="uniform"
         tools:text="12.4" />
 
     <TextView
         android:id="@+id/statLabel"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="16dp"
+        android:gravity="center_vertical"
         android:letterSpacing="0.08"
         android:maxLines="1"
         android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="11sp"
+        app:autoSizeMaxTextSize="11sp"
+        app:autoSizeMinTextSize="7dp"
+        app:autoSizeTextType="uniform"
         tools:text="KM" />
 </LinearLayout>
