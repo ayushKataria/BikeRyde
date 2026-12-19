@@ -14,7 +14,7 @@ android {
         targetSdk = 37
         // The only place the version is set. Pushing a new MAJOR.MINOR.PATCH to main publishes a
         // release (.github/workflows/release.yml, which reads this line).
-        versionName = "0.1.0"
+        versionName = "0.2.0"
         // 1.2.3 -> 10203, so it always increases with versionName (minor and patch stay below 100).
         versionCode = versionName!!.split(".").map(String::toInt)
             .let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.androidx.navigation.ui.ktx)
     implementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.junit)
+    // Unit tests only get stubs of the org.json classes that Android ships.
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
 }

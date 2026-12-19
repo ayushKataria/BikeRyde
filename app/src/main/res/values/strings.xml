@@ -189,6 +189,20 @@
     <string name="settings_sync_toggle_label">Sync rides, fuel logs, and plans to Drive</string>
     <string name="settings_sync_now">Sync now</string>
     <string name="settings_sync_coming_soon">Google Drive sync is coming soon.</string>
+    <string name="settings_section_updates">App updates</string>
+    <string name="settings_update_installed_format">Version %1$s is installed.</string>
+    <string name="settings_update_check">Check for updates</string>
+    <string name="settings_update_checking">Checking for updates…</string>
+    <string name="settings_update_up_to_date_format">You\'re up to date. Version %1$s is the latest.</string>
+    <string name="settings_update_check_failed">Couldn\'t check for updates. Check your connection and try again.</string>
+    <string name="settings_update_available_format">Version %1$s is available. You have %2$s.</string>
+    <string name="settings_update_button_format">Update to %1$s</string>
+    <string name="settings_update_downloading_format">Downloading the update… %1$d%%</string>
+    <string name="settings_update_download_failed">The download didn\'t finish. Check your connection and try again.</string>
+    <string name="settings_update_dialog_title_format">Update to version %1$s?</string>
+    <string name="settings_update_dialog_confirm">Update</string>
+    <string name="settings_update_ride_active">Finish your ride first. Updating closes the app and would stop tracking.</string>
+    <string name="settings_update_permission_needed">To update, allow BikeRyde to install apps.</string>
     <string name="settings_save">Save</string>
     <string name="settings_saved_confirmation">Settings saved</string>
 

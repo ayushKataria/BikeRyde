@@ -36,6 +36,7 @@ Early development. Build order follows the phases in the spec doc:
   `TrendLineChartView`)
 - Local settings for units, AI mode, and API key fields (stored in plain
   `SharedPreferences` today, not yet encrypted)
+- In-app updates from GitHub releases (`AppUpdater`)
 - Onboarding flow
 
 ### Planned / not yet implemented
@@ -108,7 +109,11 @@ Planned (per the design spec, not yet wired in):
 
 The version is `versionName` in `app/build.gradle.kts` (`versionCode` is derived from it). When a
 push to `main` contains a version that has no release yet, `.github/workflows/release.yml` builds a
-signed APK and publishes it as GitHub release `v<version>`.
+signed APK and publishes it as GitHub release `v<version>`. The release notes are that version's
+section in [`CHANGELOG.md`](./CHANGELOG.md), and the workflow fails if there isn't one.
+
+The app installs these releases itself: Settings > Check for updates (`AppUpdater`). It can only
+update a copy signed with the release key, so not a debug build installed from Android Studio.
 
 The workflow needs these repository secrets (Settings > Secrets and variables > Actions):
 

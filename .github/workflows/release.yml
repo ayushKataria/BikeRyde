@@ -38,6 +38,18 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Read the release notes
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The lines between "## <version>" and the next "## " heading.
+          awk -v version="$VERSION" '/^## /{on = ($2 == version); next} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no entries under '## $VERSION'"
+            exit 1
+          fi
+
       - name: Restore the signing keystore
         if: steps.version.outputs.new == 'true'
         env:
@@ -76,4 +88,4 @@ jobs:
           gh release create "v$VERSION" "$apk" \
             --target "$GITHUB_SHA" \
             --title "BikeRyde $VERSION" \
-            --generate-notes
+            --notes-file "$RUNNER_TEMP/notes.md"
