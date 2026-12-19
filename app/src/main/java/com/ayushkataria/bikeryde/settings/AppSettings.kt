@@ -20,5 +20,7 @@ data class AppSettings(
     val apiKeys: ApiKeys = ApiKeys(),
     val aiMode: AiMode = AiMode.LOCAL,
     val driveSyncEnabled: Boolean = false,
-    val units: Units = Units.KM
+    val units: Units = Units.KM,
+    /** Use ML Kit to keep the photo design's graphics off the bike/rider — needs a Google Play download. */
+    val subjectDetectionEnabled: Boolean = false
 )

@@ -104,6 +104,29 @@ Planned (per the design spec, not yet wired in):
 ./gradlew connectedAndroidTest
 ```
 
+## Releases
+
+The version is `versionName` in `app/build.gradle.kts` (`versionCode` is derived from it). When a
+push to `main` contains a version that has no release yet, `.github/workflows/release.yml` builds a
+signed APK and publishes it as GitHub release `v<version>`.
+
+The workflow needs these repository secrets (Settings > Secrets and variables > Actions):
+
+| Secret | Value |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | The keystore file, base64-encoded |
+| `RELEASE_KEYSTORE_PASSWORD` | The keystore password (also used for the key) |
+| `RELEASE_KEY_ALIAS` | The key alias, e.g. `bikeryde` |
+
+To create a keystore:
+
+```bash
+keytool -genkeypair -v -keystore bikeryde-release.jks -alias bikeryde -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Keep the keystore out of the repo and back it up. Android only installs an update signed with the
+same key, so losing it means uninstalling the app, and its local ride data, to move to a new one.
+
 ## API keys
 
 This app does not ship with any default or shared API keys. Settings has fields for a places

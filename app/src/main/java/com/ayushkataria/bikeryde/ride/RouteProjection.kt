@@ -74,14 +74,17 @@ object RouteProjection {
      * expressed as cubic Beziers) instead of a jagged point-to-point line — the shape a hand
      * would draw tracing the same points, closer to the road actually ridden.
      */
-    fun smoothedPath(pts: List<PointF>): Path {
+    fun smoothedPath(pts: List<PointF>): Path = smoothedPath(pts, 0, pts.size - 1)
+
+    /**
+     * The stretch of [smoothedPath] from point [from] to point [to] (inclusive, [from] < [to]). The
+     * curve still takes the points on either side of the stretch into account, so separately drawn
+     * stretches of one route join up without a kink.
+     */
+    fun smoothedPath(pts: List<PointF>, from: Int, to: Int): Path {
         val path = Path()
-        path.moveTo(pts[0].x, pts[0].y)
-        if (pts.size == 2) {
-            path.lineTo(pts[1].x, pts[1].y)
-            return path
-        }
-        for (i in 0 until pts.size - 1) {
+        path.moveTo(pts[from].x, pts[from].y)
+        for (i in from until to) {
             val p0 = pts[if (i == 0) i else i - 1]
             val p1 = pts[i]
             val p2 = pts[i + 1]

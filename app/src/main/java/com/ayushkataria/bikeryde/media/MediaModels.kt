@@ -16,6 +16,22 @@ enum class RenderType {
     VIDEO
 }
 
+/** How an exported image/video looks. */
+enum class RenderDesign {
+    /** The route and stats fill the frame; a photo is a darkened backdrop. */
+    STATS,
+    /** The photo is the subject; a compact route and stats sit over its calmest area. */
+    PHOTO
+}
+
+/** Which part of the photo [RenderDesign.PHOTO]'s route and stats may go in. */
+enum class OverlayPosition {
+    AUTO,
+    TOP,
+    MIDDLE,
+    BOTTOM
+}
+
 enum class RenderStatus {
     QUEUED,
     PROCESSING,

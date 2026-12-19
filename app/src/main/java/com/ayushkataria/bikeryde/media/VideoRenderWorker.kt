@@ -55,6 +55,10 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         }?.toMap() ?: emptyMap()
         val dayLabelsEnabled = inputData.getBoolean(KEY_DAY_LABELS_ENABLED, false)
 
+        val design = inputData.getString(KEY_DESIGN)?.let(RenderDesign::valueOf) ?: RenderDesign.STATS
+        val overlayPosition =
+            inputData.getString(KEY_OVERLAY_POSITION)?.let(OverlayPosition::valueOf) ?: OverlayPosition.AUTO
+
         val rideRepository = RideRepository(applicationContext)
         val renderRepository = RenderRepository(applicationContext)
         val data = RideRenderDataAssembler(rideRepository).assemble(
@@ -64,7 +68,11 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
             excludedStopIndices = excludedStopIndices,
             dayBackgroundPaths = dayBackgroundPaths,
             dayCaptionOverrides = dayCaptionOverrides,
-            dayLabelsEnabled = dayLabelsEnabled
+            dayLabelsEnabled = dayLabelsEnabled,
+            design = design,
+            showStops = inputData.getBoolean(KEY_SHOW_STOPS, true),
+            overlayPosition = overlayPosition,
+            placement = OverlayPlacement.fromFloatArray(inputData.getFloatArray(KEY_PLACEMENT))
         )
         if (data == null || data.allPoints.size < 2) return Result.failure()
 
@@ -80,13 +88,11 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         val renderId = renderRepository.insertQueued(rideId, RenderType.VIDEO, workId = id.toString())
         renderRepository.markProcessing(renderId)
 
-        val backgroundPaths = listOfNotNull(data.coverImagePath) +
-            data.allStops.mapNotNull { it.backgroundImagePath } +
-            data.days.mapNotNull { it.backgroundImagePath }
-        BackgroundImageCache.preload(backgroundPaths, WIDTH, HEIGHT)
-
+        val backgrounds = BackgroundImageCache()
         return try {
-            val (outputFile, fps) = renderToFile(data, durationS) { percent ->
+            backgrounds.preload(data.photoPaths, WIDTH, HEIGHT)
+            val placed = OverlayPlacementResolver(applicationContext).resolve(data, backgrounds, WIDTH, HEIGHT)
+            val (outputFile, fps) = renderToFile(placed, backgrounds, durationS) { percent ->
                 setProgress(workDataOf(KEY_PROGRESS to percent))
                 setForeground(createForegroundInfo(percent))
             }
@@ -98,7 +104,7 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
             renderRepository.markFailed(renderId)
             Result.failure()
         } finally {
-            BackgroundImageCache.clear()
+            backgrounds.clear()
         }
     }
 
@@ -151,7 +157,12 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         }
     }
 
-    private suspend fun renderToFile(data: RideRenderData, durationS: Int, onProgress: suspend (Int) -> Unit): Pair<File, Int> {
+    private suspend fun renderToFile(
+        data: RideRenderData,
+        backgrounds: BackgroundImageCache,
+        durationS: Int,
+        onProgress: suspend (Int) -> Unit
+    ): Pair<File, Int> {
         val encoderChoice = chooseEncoder()
         val fps = encoderChoice.fps
         // The animation itself sweeps progress 0..1 across animationFrameCount frames (the
@@ -167,7 +178,7 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         // All the per-render setup (point projection, distance prefix sums, Paint objects) happens
         // once here, not on every frame — see RouteFrameDrawer's kdoc for why that matters for both
         // render time and playback smoothness.
-        val preparedRender = RouteFrameDrawer.prepare(WIDTH, HEIGHT, data)
+        val preparedRender = RouteFrameDrawer.prepare(WIDTH, HEIGHT, data, backgrounds)
 
         val format = baseVideoFormat().apply { setInteger(MediaFormat.KEY_FRAME_RATE, fps) }
         val encoder = encoderChoice.codecName?.let { MediaCodec.createByCodecName(it) }
@@ -347,6 +358,13 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         const val KEY_DAY_CAPTIONS = "dayCaptions"
         /** The customize screen's "Add day labels" checkbox. */
         const val KEY_DAY_LABELS_ENABLED = "dayLabelsEnabled"
+        /** A [RenderDesign] name. The three keys after it only matter for [RenderDesign.PHOTO]. */
+        const val KEY_DESIGN = "design"
+        const val KEY_SHOW_STOPS = "showStops"
+        /** An [OverlayPosition] name — used if [KEY_PLACEMENT] is absent. */
+        const val KEY_OVERLAY_POSITION = "overlayPosition"
+        /** The placement the rider saw in the preview, as [OverlayPlacement.toFloatArray]. */
+        const val KEY_PLACEMENT = "placement"
 
         const val WIDTH = 1080
         const val HEIGHT = 1920

@@ -16,9 +16,13 @@ import kotlinx.coroutines.withContext
  * Surface canvas to noticeably inflate render time, especially with two photos drawn per frame
  * during a crossfade. Pre-scaling once turns every frame's draw into a plain same-size blit.
  * Call [preload] before a render starts and [clear] when it finishes to free the memory.
+ *
+ * Each render owns its own instance, so one finishing (and recycling its bitmaps) can't pull a
+ * photo out from under another — e.g. the customize screen's preview during a video render.
  */
-object BackgroundImageCache {
+class BackgroundImageCache {
     private val cache = mutableMapOf<String, Bitmap>()
+    private val grids = mutableMapOf<String, PhotoGrid>()
 
     /** Decodes, center-crops, and scales every path in [paths] not already cached to exactly
      * [targetWidth]x[targetHeight] — the render canvas size. Call before drawing any frames. */
@@ -45,9 +49,23 @@ object BackgroundImageCache {
      * exactly the render canvas size, so callers can draw it directly at (0, 0) with no scaling. */
     fun get(path: String): Bitmap? = cache[path]
 
+    /** The photo's placement analysis, computed at most once per photo. Null if it wasn't [preload]ed. */
+    internal suspend fun gridFor(path: String, analyze: suspend (Bitmap) -> PhotoGrid): PhotoGrid? {
+        grids[path]?.let { return it }
+        val bitmap = cache[path] ?: return null
+        return analyze(bitmap).also { grids[path] = it }
+    }
+
+    /** Forgets photos that are no longer in use, without recycling them (one may still be on screen). */
+    fun retainOnly(paths: Collection<String>) {
+        cache.keys.retainAll(paths.toSet())
+        grids.keys.retainAll(paths.toSet())
+    }
+
     fun clear() {
         cache.values.forEach { it.recycle() }
         cache.clear()
+        grids.clear()
     }
 
     /** Draws [bitmap] to fill [dest] entirely, center-cropping so it isn't stretched. Used only for
