@@ -1,29 +1,43 @@
 package com.ayushkataria.bikeryde.ui.render
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.ayushkataria.bikeryde.media.BackgroundImageCache
 import com.ayushkataria.bikeryde.media.MergedStop
+import com.ayushkataria.bikeryde.media.OverlayPlacement
+import com.ayushkataria.bikeryde.media.OverlayPlacementResolver
+import com.ayushkataria.bikeryde.media.OverlayPosition
+import com.ayushkataria.bikeryde.media.RenderDesign
 import com.ayushkataria.bikeryde.media.RenderImageStorage
 import com.ayushkataria.bikeryde.media.RenderRepository
 import com.ayushkataria.bikeryde.media.RenderType
+import com.ayushkataria.bikeryde.media.RideRenderData
 import com.ayushkataria.bikeryde.media.RideRenderDataAssembler
+import com.ayushkataria.bikeryde.media.RouteFrameDrawer
 import com.ayushkataria.bikeryde.media.StaticImageRenderer
 import com.ayushkataria.bikeryde.media.VideoDurationRecommender
 import com.ayushkataria.bikeryde.media.mergedStopsForRide
 import com.ayushkataria.bikeryde.ride.RideDay
 import com.ayushkataria.bikeryde.ride.RideRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -87,6 +101,11 @@ class RenderEditViewModel(
 
     // --- User edits ---
 
+    var design = RenderDesign.STATS
+    var overlayPosition = OverlayPosition.AUTO
+
+    /** The photo design's "Show stops" switch — video only; a photo image never shows them. */
+    var showStops = true
     var coverImagePath: String? = null
     val stopBackgroundPaths = mutableMapOf<Int, String>()
     val dayBackgroundPaths = mutableMapOf<Int, String>()
@@ -97,6 +116,22 @@ class RenderEditViewModel(
 
     private val stopNameEdits = mutableMapOf<Int, String>()
     private val dayCaptionEdits = mutableMapOf<Int, String>()
+
+    // --- Design preview ---
+
+    private val _preview = MutableStateFlow<Bitmap?>(null)
+
+    /** The finished frame as it would look with the current edits. Null until first drawn. */
+    val preview: StateFlow<Bitmap?> = _preview.asStateFlow()
+
+    /** The placement shown in an up-to-date [preview]; null while one is pending, in which case the
+     * render works it out for itself. */
+    var previewedPlacement: OverlayPlacement? = null
+        private set
+
+    private var previewJob: Job? = null
+    private val previewMutex = Mutex()
+    private val previewBackgrounds = BackgroundImageCache()
 
     // --- Background work state ---
 
@@ -178,6 +213,64 @@ class RenderEditViewModel(
         }
     }
 
+    /** Redraws [preview] shortly after the last edit, replacing any redraw already under way. */
+    fun refreshPreview() {
+        if (!loaded) return
+        previewedPlacement = null
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            delay(PREVIEW_DELAY_MS)
+            // A cancelled redraw may still be finishing on its thread; never share the photos with it.
+            previewMutex.withLock {
+                try {
+                    drawPreview()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The preview is only an aid — keep the last one, and let Generate report real failures.
+                }
+            }
+        }
+    }
+
+    private suspend fun drawPreview() {
+        val data = assembleRenderData(placement = null) ?: return
+        previewBackgrounds.retainOnly(data.photoPaths)
+        previewBackgrounds.preload(data.photoPaths, PREVIEW_WIDTH, PREVIEW_HEIGHT)
+        val placed = OverlayPlacementResolver(getApplication())
+            .resolve(data, previewBackgrounds, PREVIEW_WIDTH, PREVIEW_HEIGHT)
+        val bitmap = withContext(Dispatchers.Default) {
+            Bitmap.createBitmap(PREVIEW_WIDTH, PREVIEW_HEIGHT, Bitmap.Config.ARGB_8888).also {
+                RouteFrameDrawer.prepare(PREVIEW_WIDTH, PREVIEW_HEIGHT, placed, previewBackgrounds).draw(
+                    canvas = Canvas(it),
+                    progress = 1f,
+                    dayIndex = placed.days.maxOfOrNull { day -> day.dayIndex } ?: 0
+                )
+            }
+        }
+        previewedPlacement = placed.placement
+        _preview.value = bitmap
+    }
+
+    /** The current edits as render input, the same way for the preview and the finished image. */
+    private suspend fun assembleRenderData(placement: OverlayPlacement?): RideRenderData? {
+        val isVideo = renderType == RenderType.VIDEO
+        return RideRenderDataAssembler(repository).assemble(
+            rideId = rideId,
+            stopNameOverrides = stopNameOverrides(),
+            stopBackgroundPaths = if (isVideo) stopBackgroundPaths.toMap() else emptyMap(),
+            excludedStopIndices = excludedStopIndices.toSet(),
+            coverImagePath = if (isVideo) null else coverImagePath,
+            dayBackgroundPaths = if (isVideo) dayBackgroundPaths.toMap() else emptyMap(),
+            dayCaptionOverrides = if (useDayRows) rideDays.associate { it.dayIndex to dayCaption(it.dayIndex) } else emptyMap(),
+            dayLabelsEnabled = useDayRows && dayLabelsEnabled,
+            design = design,
+            showStops = isVideo && showStops,
+            overlayPosition = overlayPosition,
+            placement = placement
+        )
+    }
+
     /** Renders the static image from the current edits; the result arrives as [Event.ImageRenderDone] or [Event.ImageRenderFailed]. */
     fun generateImage() {
         if (_isRendering.value) return
@@ -195,12 +288,7 @@ class RenderEditViewModel(
                 renderId = renderRepository.insertQueued(rideId, RenderType.IMAGE)
                 renderRepository.markProcessing(renderId)
 
-                val data = RideRenderDataAssembler(repository).assemble(
-                    rideId = rideId,
-                    stopNameOverrides = stopNameOverrides(),
-                    excludedStopIndices = excludedStopIndices,
-                    coverImagePath = coverImagePath
-                )
+                val data = assembleRenderData(previewedPlacement)
                 val output = data?.let {
                     try {
                         StaticImageRenderer(app).render(it)
@@ -231,5 +319,10 @@ class RenderEditViewModel(
     companion object {
         /** Bounding size for the on-screen photo thumbnails (and for verifying a picked photo decodes). */
         const val THUMBNAIL_SIZE_PX = 400
+
+        /** Half the export size: sharp enough on screen, and enough detail to place graphics by. */
+        private const val PREVIEW_WIDTH = 540
+        private const val PREVIEW_HEIGHT = 960
+        private const val PREVIEW_DELAY_MS = 250L
     }
 }

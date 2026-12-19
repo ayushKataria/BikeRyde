@@ -20,7 +20,8 @@ class SettingsRepository(context: Context) {
             ?: AiMode.LOCAL,
         driveSyncEnabled = prefs.getBoolean(KEY_DRIVE_SYNC, false),
         units = prefs.getString(KEY_UNITS, null)?.let { runCatching { Units.valueOf(it) }.getOrNull() }
-            ?: Units.KM
+            ?: Units.KM,
+        subjectDetectionEnabled = prefs.getBoolean(KEY_SUBJECT_DETECTION, false)
     )
 
     fun saveSettings(settings: AppSettings) {
@@ -30,6 +31,7 @@ class SettingsRepository(context: Context) {
             .putString(KEY_AI_MODE, settings.aiMode.name)
             .putBoolean(KEY_DRIVE_SYNC, settings.driveSyncEnabled)
             .putString(KEY_UNITS, settings.units.name)
+            .putBoolean(KEY_SUBJECT_DETECTION, settings.subjectDetectionEnabled)
             .apply()
     }
 
@@ -40,5 +42,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_AI_MODE = "ai_mode"
         private const val KEY_DRIVE_SYNC = "drive_sync_enabled"
         private const val KEY_UNITS = "units"
+        private const val KEY_SUBJECT_DETECTION = "subject_detection_enabled"
     }
 }

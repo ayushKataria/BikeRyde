@@ -26,6 +26,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.ayushkataria.bikeryde.R
 import com.ayushkataria.bikeryde.media.MergedStop
+import com.ayushkataria.bikeryde.media.OverlayPosition
+import com.ayushkataria.bikeryde.media.RenderDesign
 import com.ayushkataria.bikeryde.media.RenderImageStorage
 import com.ayushkataria.bikeryde.media.RenderType
 import com.ayushkataria.bikeryde.media.VideoDurationRecommender
@@ -36,7 +38,9 @@ import com.ayushkataria.bikeryde.ride.RideEventAction
 import com.ayushkataria.bikeryde.ui.render.RenderEditViewModel.Event
 import com.ayushkataria.bikeryde.ui.render.RenderEditViewModel.PickTarget
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -63,6 +67,11 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
     private val renderType: RenderType get() = viewModel.renderType
     private val rideId: Long get() = viewModel.rideId
 
+    private lateinit var designPreview: ImageView
+    private lateinit var designHint: TextView
+    private lateinit var photoDesignSection: View
+    private lateinit var showStopsSwitch: MaterialSwitch
+    private lateinit var stopsSectionViews: List<View>
     private lateinit var coverImageCard: View
     private lateinit var coverImagePreview: ImageView
     private lateinit var coverImageButton: MaterialButton
@@ -109,6 +118,15 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         daysContainer = view.findViewById(R.id.daysContainer)
         stopsContainer = view.findViewById(R.id.stopsContainer)
         generateButton = view.findViewById(R.id.generateButton)
+        designPreview = view.findViewById(R.id.designPreview)
+        designHint = view.findViewById(R.id.designHint)
+        photoDesignSection = view.findViewById(R.id.photoDesignSection)
+        showStopsSwitch = view.findViewById(R.id.showStopsSwitch)
+        stopsSectionViews = listOf<View>(
+            view.findViewById(R.id.stopsSectionLabel),
+            view.findViewById(R.id.stopsSectionHint),
+            stopsContainer
+        )
 
         val isVideo = renderType == RenderType.VIDEO
         coverImageCard.visibility = if (isVideo) View.GONE else View.VISIBLE
@@ -125,7 +143,9 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         dayLabelsCheckbox.setOnCheckedChangeListener { _, isChecked ->
             viewModel.dayLabelsEnabled = isChecked
             setDayCaptionsVisible(isChecked)
+            viewModel.refreshPreview()
         }
+        bindDesignControls(view)
 
         if (isVideo) {
             videoLengthSlider.value = viewModel.durationMultiplier
@@ -142,8 +162,62 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.isRendering.collect { generateButton.isEnabled = !it } }
                 launch { viewModel.events.collect(::onEvent) }
+                launch { viewModel.preview.collect { designPreview.setImageBitmap(it) } }
             }
         }
+    }
+
+    private fun bindDesignControls(view: View) {
+        val designGroup = view.findViewById<MaterialButtonToggleGroup>(R.id.designToggleGroup)
+        val designButtons = mapOf(
+            R.id.designStatsButton to RenderDesign.STATS,
+            R.id.designPhotoButton to RenderDesign.PHOTO
+        )
+        designGroup.check(designButtons.entries.first { it.value == viewModel.design }.key)
+        designGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            viewModel.design = designButtons.getValue(checkedId)
+            updateDesignControls()
+            viewModel.refreshPreview()
+        }
+
+        val positionGroup = view.findViewById<MaterialButtonToggleGroup>(R.id.positionToggleGroup)
+        val positionButtons = mapOf(
+            R.id.positionAutoButton to OverlayPosition.AUTO,
+            R.id.positionTopButton to OverlayPosition.TOP,
+            R.id.positionMiddleButton to OverlayPosition.MIDDLE,
+            R.id.positionBottomButton to OverlayPosition.BOTTOM
+        )
+        positionGroup.check(positionButtons.entries.first { it.value == viewModel.overlayPosition }.key)
+        positionGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            viewModel.overlayPosition = positionButtons.getValue(checkedId)
+            viewModel.refreshPreview()
+        }
+
+        showStopsSwitch.visibility = if (renderType == RenderType.VIDEO) View.VISIBLE else View.GONE
+        showStopsSwitch.isChecked = viewModel.showStops
+        showStopsSwitch.setOnCheckedChangeListener { _, isChecked ->
+            viewModel.showStops = isChecked
+            updateDesignControls()
+            viewModel.refreshPreview()
+        }
+        updateDesignControls()
+    }
+
+    /** Shows only the controls that affect the chosen design. */
+    private fun updateDesignControls() {
+        val isPhoto = viewModel.design == RenderDesign.PHOTO
+        designHint.setText(
+            if (isPhoto) R.string.render_edit_design_photo_hint else R.string.render_edit_design_stats_hint
+        )
+        photoDesignSection.visibility = if (isPhoto) View.VISIBLE else View.GONE
+
+        // A photo image never names stops. A photo video with stops off doesn't either, but on a
+        // single-day ride these rows are also where each stop's photo is picked.
+        val stopRowsMatter = !isPhoto ||
+            (renderType == RenderType.VIDEO && (viewModel.showStops || !viewModel.useDayRows))
+        stopsSectionViews.forEach { it.visibility = if (stopRowsMatter) View.VISIBLE else View.GONE }
     }
 
     private fun onEvent(event: Event) {
@@ -160,6 +234,8 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.load()
             if (renderType == RenderType.VIDEO) updateVideoLengthPreview()
+            updateDesignControls()
+            if (viewModel.preview.value == null) viewModel.refreshPreview()
 
             videoBackgroundHint.visibility =
                 if (renderType == RenderType.VIDEO && !viewModel.useDayRows) View.VISIBLE else View.GONE
@@ -213,7 +289,10 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         // listeners below attached, back into the ViewModel). The ViewModel is the source of truth.
         captionInput.isSaveEnabled = false
         captionInput.setText(viewModel.dayCaption(day.dayIndex))
-        captionInput.doAfterTextChanged { viewModel.setDayCaption(day.dayIndex, it?.toString().orEmpty()) }
+        captionInput.doAfterTextChanged {
+            viewModel.setDayCaption(day.dayIndex, it?.toString().orEmpty())
+            viewModel.refreshPreview()
+        }
         dayCaptionLayouts[day.dayIndex] = captionLayout
         captionLayout.visibility = if (dayLabelsCheckbox.isChecked) View.VISIBLE else View.GONE
 
@@ -243,7 +322,10 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         nameInput.isSaveEnabled = false
         includeCheckbox.isSaveEnabled = false
         nameInput.setText(viewModel.stopName(index))
-        nameInput.doAfterTextChanged { viewModel.setStopName(index, it?.toString().orEmpty()) }
+        nameInput.doAfterTextChanged {
+            viewModel.setStopName(index, it?.toString().orEmpty())
+            viewModel.refreshPreview()
+        }
 
         // Once a ride has day rows, photos are assigned per day instead — no per-stop photo picker.
         if (renderType == RenderType.VIDEO && !viewModel.useDayRows) {
@@ -261,6 +343,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         includeCheckbox.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) viewModel.excludedStopIndices.remove(index) else viewModel.excludedStopIndices.add(index)
             setStopRowIncluded(row, thumbnail, nameInput, isChecked)
+            viewModel.refreshPreview()
         }
 
         (row.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = if (index == 0) 0 else dpToPx(20)
@@ -301,6 +384,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
      * the ViewModel when it is built.
      */
     private fun showPickedImage(target: PickTarget) {
+        viewModel.refreshPreview()
         when (target) {
             is PickTarget.Cover -> restoreCoverImage()
             is PickTarget.Stop -> {
@@ -358,6 +442,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
 
     private fun clearCoverImage() {
         viewModel.coverImagePath = null
+        viewModel.refreshPreview()
         coverImagePreview.setImageBitmap(null)
         coverImagePreview.visibility = View.GONE
         coverImageButton.setText(R.string.render_edit_add_photo)
@@ -393,6 +478,14 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
                     .putStringArray(VideoRenderWorker.KEY_DAY_CAPTIONS, dayCaptionsArray)
                     .putBoolean(VideoRenderWorker.KEY_DAY_LABELS_ENABLED, viewModel.useDayRows && viewModel.dayLabelsEnabled)
                     .putInt(VideoRenderWorker.KEY_DURATION_SECONDS, viewModel.videoDurationSeconds)
+                    .putString(VideoRenderWorker.KEY_DESIGN, viewModel.design.name)
+                    .putBoolean(VideoRenderWorker.KEY_SHOW_STOPS, viewModel.showStops)
+                    .putString(VideoRenderWorker.KEY_OVERLAY_POSITION, viewModel.overlayPosition.name)
+                    .apply {
+                        viewModel.previewedPlacement?.let {
+                            putFloatArray(VideoRenderWorker.KEY_PLACEMENT, it.toFloatArray())
+                        }
+                    }
                     .build()
             )
             .build()

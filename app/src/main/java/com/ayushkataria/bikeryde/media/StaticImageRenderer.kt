@@ -15,13 +15,18 @@ import kotlinx.coroutines.withContext
 class StaticImageRenderer(private val context: Context) {
 
     suspend fun render(data: RideRenderData): RenderOutput {
-        data.coverImagePath?.let { BackgroundImageCache.preload(listOf(it), WIDTH, HEIGHT) }
-        val bitmap = withContext(Dispatchers.Default) {
-            Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).also {
-                RouteFrameDrawer.prepare(WIDTH, HEIGHT, data).draw(Canvas(it), progress = 1f)
+        val backgrounds = BackgroundImageCache()
+        val bitmap = try {
+            backgrounds.preload(data.photoPaths, WIDTH, HEIGHT)
+            val placed = OverlayPlacementResolver(context).resolve(data, backgrounds, WIDTH, HEIGHT)
+            withContext(Dispatchers.Default) {
+                Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).also {
+                    RouteFrameDrawer.prepare(WIDTH, HEIGHT, placed, backgrounds).draw(Canvas(it), progress = 1f)
+                }
             }
+        } finally {
+            backgrounds.clear()
         }
-        BackgroundImageCache.clear()
         return withContext(Dispatchers.IO) {
             val file = RenderFileStorage.newImageFile(context)
             file.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }

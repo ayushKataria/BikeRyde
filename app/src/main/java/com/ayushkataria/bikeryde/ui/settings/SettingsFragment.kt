@@ -5,17 +5,26 @@ import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import com.ayushkataria.bikeryde.R
+import com.ayushkataria.bikeryde.media.SubjectDetector
 import com.ayushkataria.bikeryde.settings.AiMode
 import com.ayushkataria.bikeryde.settings.ApiKeys
 import com.ayushkataria.bikeryde.settings.AppSettings
 import com.ayushkataria.bikeryde.settings.SettingsRepository
 import com.ayushkataria.bikeryde.settings.Units
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.moduleinstall.InstallStatusListener
+import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate.InstallState
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class SettingsFragment : Fragment(R.layout.fragment_settings) {
 
@@ -26,6 +35,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     private lateinit var aiModeToggleGroup: MaterialButtonToggleGroup
     private lateinit var unitsToggleGroup: MaterialButtonToggleGroup
     private lateinit var driveSyncSwitch: MaterialSwitch
+    private lateinit var subjectDetectionSwitch: MaterialSwitch
+    private lateinit var subjectDetectionStatus: TextView
+    private lateinit var subjectDetectionDownloadButton: MaterialButton
+
+    /** Set while a model download is being followed. */
+    private var installListener: InstallStatusListener? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -40,7 +55,17 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         unitsToggleGroup = view.findViewById(R.id.unitsToggleGroup)
         driveSyncSwitch = view.findViewById(R.id.driveSyncSwitch)
 
+        subjectDetectionSwitch = view.findViewById(R.id.subjectDetectionSwitch)
+        subjectDetectionStatus = view.findViewById(R.id.subjectDetectionStatus)
+        subjectDetectionDownloadButton = view.findViewById(R.id.subjectDetectionDownloadButton)
+
         bindSettings(repository.getSettings())
+
+        // A click listener, not a checked-change one: restoring the switch must not reopen the dialog.
+        subjectDetectionSwitch.setOnClickListener {
+            if (subjectDetectionSwitch.isChecked) enableSubjectDetection() else showSubjectHint()
+        }
+        subjectDetectionDownloadButton.setOnClickListener { enableSubjectDetection() }
 
         view.findViewById<MaterialButton>(R.id.syncNowButton).setOnClickListener {
             Toast.makeText(requireContext(), R.string.settings_sync_coming_soon, Toast.LENGTH_SHORT).show()
@@ -50,6 +75,110 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             Toast.makeText(requireContext(), R.string.settings_saved_confirmation, Toast.LENGTH_SHORT).show()
             findNavController().navigateUp()
         }
+    }
+
+    override fun onViewStateRestored(savedInstanceState: Bundle?) {
+        super.onViewStateRestored(savedInstanceState)
+        if (subjectDetectionSwitch.isChecked) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val installed = SubjectDetector.isInstalled(requireContext())
+                // The rider may have toggled it or started a download while this was checking.
+                if (!subjectDetectionSwitch.isChecked || installListener != null) return@launch
+                if (installed) {
+                    showSubjectStatus(R.string.settings_subject_ready)
+                } else {
+                    showSubjectStatus(R.string.settings_subject_missing, canDownload = true)
+                }
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        stopFollowingInstall()
+        super.onDestroyView()
+    }
+
+    /** Play services first, then the model: each step asks before anything is updated or downloaded. */
+    private fun enableSubjectDetection() {
+        val status = SubjectDetector.playServicesStatus(requireContext())
+        if (status != ConnectionResult.SUCCESS) {
+            subjectDetectionSwitch.isChecked = false
+            showSubjectStatus(R.string.settings_subject_no_play_services)
+            // Google's own dialog; its button leads to the fix (usually the Play Store's update page).
+            GoogleApiAvailability.getInstance().getErrorDialog(this, status, 0)?.show()
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            if (SubjectDetector.isInstalled(requireContext())) {
+                if (subjectDetectionSwitch.isChecked) showSubjectStatus(R.string.settings_subject_ready)
+                return@launch
+            }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.settings_subject_dialog_title)
+                .setMessage(R.string.settings_subject_dialog_message)
+                .setPositiveButton(R.string.settings_subject_download) { _, _ -> downloadSubjectModel() }
+                .setNegativeButton(android.R.string.cancel) { dialog, _ -> dialog.cancel() }
+                .setOnCancelListener {
+                    if (view != null) {
+                        subjectDetectionSwitch.isChecked = false
+                        showSubjectHint()
+                    }
+                }
+                .show()
+        }
+    }
+
+    private fun downloadSubjectModel() {
+        if (view == null) return
+        stopFollowingInstall()
+        subjectDetectionSwitch.isChecked = true
+        showSubjectStatus(R.string.settings_subject_downloading)
+
+        val listener = InstallStatusListener { update ->
+            if (view == null) return@InstallStatusListener
+            when (update.installState) {
+                InstallState.STATE_COMPLETED -> finishInstall(succeeded = true)
+                InstallState.STATE_FAILED, InstallState.STATE_CANCELED -> finishInstall(succeeded = false)
+                else -> update.progressInfo?.let { progress ->
+                    if (progress.totalBytesToDownload > 0) {
+                        val percent = (progress.bytesDownloaded * 100 / progress.totalBytesToDownload).toInt()
+                        subjectDetectionStatus.text = getString(R.string.settings_subject_progress_format, percent)
+                    }
+                }
+            }
+        }
+        installListener = listener
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                if (SubjectDetector.install(requireContext(), listener)) finishInstall(succeeded = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                finishInstall(succeeded = false)
+            }
+        }
+    }
+
+    private fun finishInstall(succeeded: Boolean) {
+        stopFollowingInstall()
+        if (!subjectDetectionSwitch.isChecked) return
+        if (succeeded) {
+            showSubjectStatus(R.string.settings_subject_ready)
+        } else {
+            showSubjectStatus(R.string.settings_subject_failed, canDownload = true)
+        }
+    }
+
+    private fun stopFollowingInstall() {
+        installListener?.let { SubjectDetector.stopListening(requireContext(), it) }
+        installListener = null
+    }
+
+    private fun showSubjectHint() = showSubjectStatus(R.string.settings_subject_hint)
+
+    private fun showSubjectStatus(textRes: Int, canDownload: Boolean = false) {
+        subjectDetectionStatus.setText(textRes)
+        subjectDetectionDownloadButton.visibility = if (canDownload) View.VISIBLE else View.GONE
     }
 
     private fun bindSettings(settings: AppSettings) {
@@ -62,6 +191,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             if (settings.units == Units.MI) R.id.unitsMiButton else R.id.unitsKmButton
         )
         driveSyncSwitch.isChecked = settings.driveSyncEnabled
+        subjectDetectionSwitch.isChecked = settings.subjectDetectionEnabled
     }
 
     private fun collectSettings(): AppSettings = AppSettings(
@@ -71,6 +201,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         ),
         aiMode = if (aiModeToggleGroup.checkedButtonId == R.id.aiModeCloudButton) AiMode.CLOUD else AiMode.LOCAL,
         driveSyncEnabled = driveSyncSwitch.isChecked,
-        units = if (unitsToggleGroup.checkedButtonId == R.id.unitsMiButton) Units.MI else Units.KM
+        units = if (unitsToggleGroup.checkedButtonId == R.id.unitsMiButton) Units.MI else Units.KM,
+        subjectDetectionEnabled = subjectDetectionSwitch.isChecked
     )
 }

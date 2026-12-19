@@ -176,6 +176,9 @@ aiMode (LOCAL | CLOUD), driveSyncEnabled (Boolean), units (KM | MI)
 
 ### 5.3 Graphics & video rendering
 - Available for both single-day and multi-day rides
+- **Designs** (image and video): *Stats* — route and stats fill the frame over a darkened photo; *Photo* — undimmed photo with a compact route + stats block. Each is a `PreparedRender` subclass chosen by `RenderDesign`
+- **Photo design placement**: photos are scored on-device for detail, and the block goes over the calmest area (one spot for a whole video), with a manual Top/Middle/Bottom override. ML Kit subject segmentation is an opt-in setting that also avoids the bike/rider; its model is only ever downloaded through Google Play services
+- **Route color**: by speed, relative to the ride's own range (by progress if speeds weren't recorded)
 - **Static image**: composited on-demand via `android.graphics.Canvas`/`Bitmap` drawing — route map + stats overlay, near-instant
 - **Animated video**: queued as a `WorkManager` background job
   - `ForegroundService` + persistent notification: "Rendering ride video… 42%"
