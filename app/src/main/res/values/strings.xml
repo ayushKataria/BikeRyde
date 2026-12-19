@@ -134,6 +134,12 @@
     <string name="render_edit_position_bottom">Bottom</string>
     <string name="render_edit_show_stops">Show stops</string>
     <string name="render_edit_speed_colors">Color the route by speed</string>
+    <string name="render_edit_flyover">3D flyover</string>
+    <string name="render_edit_flyover_hint">A camera follows your ride across the real hills and valleys. Downloads more map data and takes longer to make. The preview shows how the video ends.</string>
+    <string name="render_edit_last_stat_section">Last Stat</string>
+    <string name="render_edit_last_stat_max_speed">Max speed</string>
+    <string name="render_edit_last_stat_elevation">Elevation</string>
+    <string name="render_edit_last_stat_hint">Elevation changes as you ride along. It comes from map data, not from your phone\'s GPS.</string>
     <string name="render_edit_cover_section">Background Photo</string>
     <string name="render_edit_add_photo">Add Photo</string>
     <string name="render_edit_change_photo">Change Photo</string>

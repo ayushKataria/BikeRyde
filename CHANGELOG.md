@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- New 3D flyover for Map videos: a camera follows your ride across the real hills and valleys, slows down at your stops, and pulls back at the end to show the whole route. Turn it on under the Map design when you make a video.
+- Choose what the last stat in a Map video shows: your max speed, or your elevation as you ride along.
+- Fixed the map being turned slightly, which put the route a little beside the roads.
+- The flyover downloads more map data than the flat map and takes longer to make. Once loaded, an area usually works offline too.
+
 ## 0.4.0
 
 - A new Map design for ride images and videos: your route glowing on a dark map, with the stats underneath. No photo needed.

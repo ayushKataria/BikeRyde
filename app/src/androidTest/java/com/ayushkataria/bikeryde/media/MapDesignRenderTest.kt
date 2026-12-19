@@ -104,6 +104,19 @@ class MapDesignRenderTest {
     }
 
     @Test
+    fun elevationTakesThePlaceOfMaxSpeedAndFollowsTheRider() {
+        val data = data(showStops = false).copy(showElevation = true, elevations = points.indices.map { 100f + it })
+        fun lastColumn(bitmap: Bitmap) =
+            Bitmap.createBitmap(bitmap, width * 2 / 3, (height * 0.84f).toInt(), width / 3, (height * 0.085f).toInt())
+        val end = draw(data, 1f)
+        val speed = draw(data(showStops = false), 1f)
+        assertTrue(!lastColumn(end).sameAs(lastColumn(speed)))
+        assertTrue(!lastColumn(end).sameAs(lastColumn(draw(data, 0.5f))))
+        val middle = (height * 0.70f).toInt() to (height * 0.83f).toInt()
+        assertTrue(end.pixels(middle.first, middle.second).contentEquals(speed.pixels(middle.first, middle.second)))
+    }
+
+    @Test
     fun aRideWithoutARouteStillShowsItsStats() {
         val data = data()
         val bitmap = draw(data.copy(days = data.days.map { it.copy(points = emptyList()) }, map = null), 1f)

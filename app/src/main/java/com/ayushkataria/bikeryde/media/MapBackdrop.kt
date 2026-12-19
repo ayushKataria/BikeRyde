@@ -91,14 +91,27 @@ object MapBackdropLoader {
     private var latest: Loaded? = null
 
     /**
-     * Returns [data] with its [RideRenderData.map] filled in, or unchanged if its design doesn't
-     * need one. Throws [MapUnavailableException] if the map can't be loaded.
+     * Returns [data] with its [RideRenderData.map] and [RideRenderData.elevations] filled in, as far
+     * as it needs them. Throws [MapUnavailableException] if they can't be loaded.
      */
     suspend fun resolve(context: Context, data: RideRenderData): RideRenderData {
-        if (data.design != RenderDesign.MAP || data.map != null || data.allPoints.size < 2) return data
-        val baseStyle = withContext(Dispatchers.IO) {
-            context.assets.open(STYLE_ASSET).bufferedReader().use { it.readText() }
+        if (data.design != RenderDesign.MAP || data.allPoints.size < 2) return data
+        val measured = if (data.showElevation && data.elevations == null) {
+            data.copy(elevations = TerrainTiles.elevationsAlong(context, data.allPoints).asList())
+        } else {
+            data
         }
+        // A flyover has its maps in a FlyoverScene instead.
+        return if (data.flyover || data.map != null) measured else withMap(context, measured)
+    }
+
+    /** The app's map style, as JSON. */
+    internal suspend fun baseStyle(context: Context): String = withContext(Dispatchers.IO) {
+        context.assets.open(STYLE_ASSET).bufferedReader().use { it.readText() }
+    }
+
+    private suspend fun withMap(context: Context, data: RideRenderData): RideRenderData {
+        val baseStyle = baseStyle(context)
         val (camera, style) = withContext(Dispatchers.Default) {
             val camera = MapDesignRender.cameraFor(data.allPoints)
             // Drawn at the map's logical size, so the areas come out in the camera's pixels. Not at
@@ -148,27 +161,34 @@ object MapBackdropLoader {
 
     private suspend fun load(context: Context, camera: MapCamera, style: String): MapBackdrop = mutex.withLock {
         latest?.takeIf { it.map.camera == camera && it.style == style }?.let { return it.map }
-        val timeout = if (isOnline(context)) TIMEOUT_MS else OFFLINE_TIMEOUT_MS
-        // MapLibre insists on being used from the main thread; it does its own work elsewhere.
-        val bitmap = withContext(Dispatchers.Main) {
-            withTimeoutOrNull(timeout) { snapshot(context, style, camera) }
-        } ?: throw MapUnavailableException("The map didn't load in time")
-        MapBackdrop(camera, bitmap).also { latest = Loaded(style, it) }
+        MapBackdrop(camera, image(context, style, camera, PIXEL_RATIO)).also { latest = Loaded(style, it) }
     }
 
-    private suspend fun snapshot(context: Context, style: String, camera: MapCamera): Bitmap =
+    /** Has MapLibre draw a map, at [pixelRatio] real pixels for each of [camera]'s. */
+    internal suspend fun image(context: Context, style: String, camera: MapCamera, pixelRatio: Float): Bitmap {
+        val timeout = if (isOnline(context)) TIMEOUT_MS else OFFLINE_TIMEOUT_MS
+        // MapLibre insists on being used from the main thread; it does its own work elsewhere.
+        return withContext(Dispatchers.Main) {
+            withTimeoutOrNull(timeout) { snapshot(context, style, camera, pixelRatio) }
+        } ?: throw MapUnavailableException("The map didn't load in time")
+    }
+
+    private suspend fun snapshot(context: Context, style: String, camera: MapCamera, pixelRatio: Float): Bitmap =
         suspendCancellableCoroutine { continuation ->
             MapLibre.getInstance(context)
             HttpRequestUtil.setOkHttpClient(httpClient)
             val snapshotter = MapSnapshotter(
                 context,
                 MapSnapshotter.Options(camera.width, camera.height)
-                    .withPixelRatio(PIXEL_RATIO)
+                    .withPixelRatio(pixelRatio)
                     .withStyleJson(style)
                     .withCameraPosition(
                         CameraPosition.Builder()
                             .target(LatLng(camera.centerLat, camera.centerLng))
                             .zoom(camera.zoom)
+                            // Left out, these are -1 rather than 0, which turns the whole map by a degree.
+                            .bearing(0.0)
+                            .tilt(0.0)
                             .build()
                     )
                     // MapDesignRender draws the credits itself, where they stay readable.

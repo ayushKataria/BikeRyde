@@ -51,10 +51,14 @@ data class RenderDay(
  * animates past it; a multi-day video crossfades between each [RenderDay.backgroundImagePath],
  * holding on a rest day's photo for a few seconds rather than animating through it.
  *
- * [overlayPosition] and [placement] only affect [RenderDesign.PHOTO], [speedColors] and [map] only
- * [RenderDesign.MAP], and [showStops] both: with it off, only plain start/end dots are drawn.
+ * [overlayPosition] and [placement] only affect [RenderDesign.PHOTO], everything from [speedColors]
+ * on only [RenderDesign.MAP], and [showStops] both: with it off, only plain start/end dots are drawn.
  * [placement] is null until [OverlayPlacementResolver] has worked out where on the photo(s) the
- * route and stats go, and [map] until [MapBackdropLoader] has loaded it.
+ * route and stats go, and [map] and [elevations] until [MapBackdropLoader] has
+ * loaded them, if they are needed.
+ *
+ * With [flyover], a video is a 3D flight along the route instead ([FlyoverRender]). With
+ * [showElevation], the last of the stats is the rider's elevation rather than the ride's top speed.
  */
 data class RideRenderData(
     val title: String,
@@ -69,7 +73,11 @@ data class RideRenderData(
     val overlayPosition: OverlayPosition = OverlayPosition.AUTO,
     val placement: OverlayPlacement? = null,
     val speedColors: Boolean = false,
-    val map: MapBackdrop? = null
+    val flyover: Boolean = false,
+    val showElevation: Boolean = false,
+    val map: MapBackdrop? = null,
+    /** The ground's elevation in meters at each of [allPoints]. */
+    val elevations: List<Float>? = null
 ) {
     /** All GPS points across every travel day, in order — the full route shape to draw. Rest days
      * contribute nothing here (they have none), so point indices only ever refer to travel days. */

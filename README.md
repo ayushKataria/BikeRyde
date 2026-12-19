@@ -35,6 +35,8 @@ Early development. Build order follows the phases in the spec doc:
 - A map design for rendered output (`MapDesignRender`), with the map itself drawn by MapLibre from
   free OpenFreeMap and AWS Terrain Tiles data (`MapBackdropLoader`, `assets/map_style.json`). In an
   emulator, map labels only get the right colors with `-gpu host`
+- A 3D flyover version of the map video, drawn with OpenGL ES 3: `FlyoverSceneLoader` gets the ground and
+  its map, `FlyoverPath` flies the camera, and `FlyoverRender` draws the frames
 - Fuel log tracking with fill-up entries and a mileage trend chart (`FuelLogFragment`,
   `TrendLineChartView`)
 - Local settings for units, AI mode, and API key fields (stored in plain

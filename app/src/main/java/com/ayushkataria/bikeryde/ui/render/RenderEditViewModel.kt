@@ -8,6 +8,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.ayushkataria.bikeryde.media.BackgroundImageCache
+import com.ayushkataria.bikeryde.media.FlyoverRender
+import com.ayushkataria.bikeryde.media.FlyoverScene
+import com.ayushkataria.bikeryde.media.FlyoverSceneLoader
 import com.ayushkataria.bikeryde.media.MapBackdropLoader
 import com.ayushkataria.bikeryde.media.MapUnavailableException
 import com.ayushkataria.bikeryde.media.MergedStop
@@ -114,6 +117,10 @@ class RenderEditViewModel(
 
     /** The map design's "Color by speed" switch. */
     var speedColors = false
+
+    /** The map design's two options for videos. */
+    var flyover = false
+    var showElevation = false
     var coverImagePath: String? = null
     val stopBackgroundPaths = mutableMapOf<Int, String>()
     val dayBackgroundPaths = mutableMapOf<Int, String>()
@@ -145,6 +152,9 @@ class RenderEditViewModel(
     private var previewJob: Job? = null
     private val previewMutex = Mutex()
     private val previewBackgrounds = BackgroundImageCache()
+
+    /** Kept for the next redraw: none of the edits change the ground under the route. */
+    private var previewScene: FlyoverScene? = null
 
     // --- Background work state ---
 
@@ -253,6 +263,10 @@ class RenderEditViewModel(
 
     private suspend fun drawPreview() {
         val data = assembleRenderData(placement = null) ?: return
+        if (data.flyover) {
+            _preview.value = drawFlyoverPreview(MapBackdropLoader.resolve(getApplication(), data))
+            return
+        }
         previewBackgrounds.retainOnly(data.photoPaths)
         previewBackgrounds.preload(data.photoPaths, PREVIEW_WIDTH, PREVIEW_HEIGHT)
         val placed = OverlayPlacementResolver(getApplication())
@@ -268,6 +282,18 @@ class RenderEditViewModel(
         }
         previewedPlacement = placed.placement
         _preview.value = bitmap
+    }
+
+    /** The flyover's last frame, with the whole route in view. */
+    private suspend fun drawFlyoverPreview(data: RideRenderData): Bitmap {
+        val scene = previewScene
+            ?: FlyoverSceneLoader.load(getApplication(), data, closeUp = false).also { previewScene = it }
+        return withContext(Dispatchers.Default) {
+            FlyoverRender(scene, data, PREVIEW_WIDTH, PREVIEW_HEIGHT, surface = null).use { render ->
+                render.draw(render.frames(fps = 10, rideSeconds = videoDurationSeconds).last())
+                render.readFrame()
+            }
+        }
     }
 
     /** The current edits as render input, the same way for the preview and the finished image. */
@@ -286,7 +312,9 @@ class RenderEditViewModel(
             showStops = showStops && (isVideo || design == RenderDesign.MAP),
             overlayPosition = overlayPosition,
             placement = placement,
-            speedColors = speedColors
+            speedColors = speedColors,
+            flyover = isVideo && design == RenderDesign.MAP && flyover,
+            showElevation = isVideo && showElevation
         )
     }
 

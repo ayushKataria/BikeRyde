@@ -9,18 +9,22 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
+import android.view.Surface
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ayushkataria.bikeryde.ride.RideRepository
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.Executors
 
 /**
  * Renders a ride's animated route video in the background via [MediaCodec] + a Surface input
- * (drawing each frame with [RouteFrameDrawer] straight onto the encoder's Surface, no OpenGL
- * needed), muxes it to MP4, and moves it into app-private storage ([RenderFileStorage]) — a
+ * (drawing each frame with [RouteFrameDrawer] straight onto the encoder's Surface, or for a 3D
+ * flyover with [FlyoverRender], which uses OpenGL), muxes it to MP4, and moves it into app-private storage ([RenderFileStorage]) — a
  * preview only, not saved anywhere visible until the user taps Save. Reports progress via
  * [setProgress] and a persistent notification, per design doc §5.3/§6.
  *
@@ -73,13 +77,31 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
             showStops = inputData.getBoolean(KEY_SHOW_STOPS, true),
             overlayPosition = overlayPosition,
             placement = OverlayPlacement.fromFloatArray(inputData.getFloatArray(KEY_PLACEMENT)),
-            speedColors = inputData.getBoolean(KEY_SPEED_COLORS, false)
+            speedColors = inputData.getBoolean(KEY_SPEED_COLORS, false),
+            flyover = inputData.getBoolean(KEY_FLYOVER, false),
+            showElevation = inputData.getBoolean(KEY_SHOW_ELEVATION, false)
         )
         if (assembled == null || assembled.allPoints.size < 2) return Result.failure()
 
         // Before the previous video is deleted below, so that being offline doesn't cost the rider that.
+        var lastPercent = 0
+        suspend fun report(percent: Int) {
+            if (percent <= lastPercent) return
+            lastPercent = percent
+            setProgress(workDataOf(KEY_PROGRESS to percent))
+            setForeground(createForegroundInfo(percent))
+        }
+        val scene: FlyoverScene?
         val data = try {
-            MapBackdropLoader.resolve(applicationContext, assembled)
+            MapBackdropLoader.resolve(applicationContext, assembled).also {
+                scene = if (it.design == RenderDesign.MAP && it.flyover) {
+                    FlyoverSceneLoader.load(applicationContext, it, closeUp = true) { done ->
+                        report((done * SCENE_PERCENT).toInt())
+                    }
+                } else {
+                    null
+                }
+            }
         } catch (e: MapUnavailableException) {
             return Result.failure(workDataOf(KEY_MAP_UNAVAILABLE to true))
         }
@@ -100,15 +122,24 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         return try {
             backgrounds.preload(data.photoPaths, WIDTH, HEIGHT)
             val placed = OverlayPlacementResolver(applicationContext).resolve(data, backgrounds, WIDTH, HEIGHT)
-            val (outputFile, fps) = renderToFile(placed, backgrounds, durationS) { percent ->
-                setProgress(workDataOf(KEY_PROGRESS to percent))
-                setForeground(createForegroundInfo(percent))
+            val (outputFile, fps) = if (scene == null) {
+                renderToFile(placed, backgrounds, null, durationS, ::report)
+            } else {
+                // OpenGL only works on the thread it was set up on.
+                Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { glThread ->
+                    withContext(glThread) {
+                        renderToFile(placed, backgrounds, scene, durationS) { percent ->
+                            report(SCENE_PERCENT + percent * (100 - SCENE_PERCENT) / 100)
+                        }
+                    }
+                }
             }
             val output = saveToAppStorage(outputFile)
             renderRepository.markDone(renderId, output.filePath, "${WIDTH}x$HEIGHT", fps)
             RenderNotifications.showReady(applicationContext, rideId)
             Result.success(workDataOf(KEY_RESULT_URI to output.uri.toString()))
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Not just exceptions: a long route's maps may not fit in an old phone's memory.
             renderRepository.markFailed(renderId)
             Result.failure()
         } finally {
@@ -165,29 +196,73 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         }
     }
 
-    private suspend fun renderToFile(
+    /** A video's frames, each drawn onto the encoder's surface. */
+    private interface FrameSource : AutoCloseable {
+        val count: Int
+        fun draw(frame: Int)
+    }
+
+    private fun routeFrames(
         data: RideRenderData,
         backgrounds: BackgroundImageCache,
-        durationS: Int,
-        onProgress: suspend (Int) -> Unit
-    ): Pair<File, Int> {
-        val encoderChoice = chooseEncoder()
-        val fps = encoderChoice.fps
+        surface: Surface,
+        fps: Int,
+        durationS: Int
+    ) = object : FrameSource {
         // The animation itself sweeps progress 0..1 across animationFrameCount frames (the
         // duration the rider chose/customized); lingerFrameCount then holds on the completed
         // route — full path, all stops, final stats — at the ride's last stop, so the video
         // doesn't cut away the instant it finishes drawing. A rest day gets its own fixed-length
         // hold spliced in at the right point too (see VideoTimeline) — both are added on top of the
         // chosen animation duration, not carved out of it.
-        val animationFrameCount = fps * durationS
-        val lingerFrameCount = fps * LINGER_SECONDS
-        val timeline = VideoTimeline.build(data, fps, animationFrameCount, lingerFrameCount)
-        val frameCount = timeline.size
+        private val timeline = VideoTimeline.build(
+            data, fps, animationFrameCount = fps * durationS, lingerFrameCount = fps * LINGER_SECONDS
+        )
         // All the per-render setup (point projection, distance prefix sums, Paint objects) happens
         // once here, not on every frame — see RouteFrameDrawer's kdoc for why that matters for both
         // render time and playback smoothness.
-        val preparedRender = RouteFrameDrawer.prepare(WIDTH, HEIGHT, data, backgrounds)
+        private val preparedRender = RouteFrameDrawer.prepare(WIDTH, HEIGHT, data, backgrounds)
 
+        override val count = timeline.size
+
+        override fun draw(frame: Int) {
+            val spec = timeline[frame]
+            val canvas = surface.lockCanvas(null)
+            try {
+                preparedRender.draw(canvas, spec.progress, spec.dayIndex, spec.daySegmentProgress)
+            } finally {
+                surface.unlockCanvasAndPost(canvas)
+            }
+        }
+
+        override fun close() = Unit
+    }
+
+    private fun flyoverFrames(data: RideRenderData, scene: FlyoverScene, surface: Surface, fps: Int, durationS: Int) =
+        object : FrameSource {
+            private val render = FlyoverRender(scene, data, WIDTH, HEIGHT, surface).also { scene.recycle() }
+            private val frames = render.frames(fps, durationS)
+
+            override val count = frames.size
+
+            override fun draw(frame: Int) {
+                render.draw(frames[frame])
+                render.submit(frame * 1_000_000_000L / fps)
+            }
+
+            override fun close() = render.close()
+        }
+
+    /** @param scene what to fly over, or null for a video drawn by [RouteFrameDrawer]. */
+    private suspend fun renderToFile(
+        data: RideRenderData,
+        backgrounds: BackgroundImageCache,
+        scene: FlyoverScene?,
+        durationS: Int,
+        onProgress: suspend (Int) -> Unit
+    ): Pair<File, Int> {
+        val encoderChoice = chooseEncoder()
+        val fps = encoderChoice.fps
         val format = baseVideoFormat().apply { setInteger(MediaFormat.KEY_FRAME_RATE, fps) }
         val encoder = encoderChoice.codecName?.let { MediaCodec.createByCodecName(it) }
             ?: MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -229,7 +304,14 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
             }
         }
 
+        var frames: FrameSource? = null
         try {
+            val source = if (scene != null) {
+                flyoverFrames(data, scene, inputSurface, fps, durationS)
+            } else {
+                routeFrames(data, backgrounds, inputSurface, fps, durationS)
+            }
+            frames = source
             // Draw and submit frames as fast as the device can manage — no artificial real-time
             // pacing. The encoder's automatic buffer timestamps come from wall-clock submission
             // time (there's no public API to set them explicitly on a lockCanvas-fed input
@@ -240,14 +322,8 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
             // *video's* timing deterministically afterward, so there's nothing to gain from trying
             // to hit real time during capture — only render time to lose.
             var lastReportedPercent = -1
-            for (frame in timeline.indices) {
-                val frameSpec = timeline[frame]
-                val canvas = inputSurface.lockCanvas(null)
-                try {
-                    preparedRender.draw(canvas, frameSpec.progress, frameSpec.dayIndex, frameSpec.daySegmentProgress)
-                } finally {
-                    inputSurface.unlockCanvasAndPost(canvas)
-                }
+            for (frame in 0 until source.count) {
+                source.draw(frame)
                 drainEncoder(false)
 
                 // onProgress() rebuilds and re-posts the foreground notification and writes to
@@ -255,7 +331,7 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
                 // that firing it on every one of a few hundred frames (instead of only the ~100
                 // times the displayed percent actually changes) was itself blowing out the render
                 // time far more than the drawing work ever did.
-                val percent = (frame + 1) * 100 / frameCount
+                val percent = (frame + 1) * 100 / source.count
                 if (percent != lastReportedPercent) {
                     onProgress(percent)
                     lastReportedPercent = percent
@@ -263,6 +339,7 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
             }
             drainEncoder(true)
         } finally {
+            frames?.close()
             encoder.stop()
             encoder.release()
             inputSurface.release()
@@ -373,6 +450,9 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         const val KEY_DESIGN = "design"
         const val KEY_SHOW_STOPS = "showStops"
         const val KEY_SPEED_COLORS = "speedColors"
+        /** The two map design options that only a video has. */
+        const val KEY_FLYOVER = "flyover"
+        const val KEY_SHOW_ELEVATION = "showElevation"
         /** An [OverlayPosition] name — used if [KEY_PLACEMENT] is absent. */
         const val KEY_OVERLAY_POSITION = "overlayPosition"
         /** The placement the rider saw in the preview, as [OverlayPlacement.toFloatArray]. */
@@ -386,6 +466,8 @@ class VideoRenderWorker(appContext: Context, params: WorkerParameters) : Corouti
         /** Extra hold on the completed route (final stop, full stats) at the end of the video, on
          * top of the rider's chosen animation length. */
         private const val LINGER_SECONDS = 3
+        /** How much of the progress of a 3D flyover is loading its maps. */
+        private const val SCENE_PERCENT = 30
 
         fun uniqueWorkName(rideId: Long) = "video_render_$rideId"
     }

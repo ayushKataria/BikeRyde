@@ -14,6 +14,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import com.ayushkataria.bikeryde.ride.RidePoint
 import com.ayushkataria.bikeryde.ride.RouteProjection
+import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -41,8 +42,10 @@ internal class MapDesignRender private constructor(
      * The map with the route revealed so far burnt into it. A video only adds each frame's new
      * stretch, so a frame costs the same however long the route already is.
      */
-    private val mapLayer: Bitmap = Bitmap.createBitmap(width, mapHeight.roundToInt(), Bitmap.Config.ARGB_8888)
-    private val mapLayerCanvas = Canvas(mapLayer)
+    private val mapLayer: Bitmap by lazy {
+        Bitmap.createBitmap(width, mapHeight.roundToInt(), Bitmap.Config.ARGB_8888)
+    }
+    private val mapLayerCanvas by lazy { Canvas(mapLayer) }
 
     /** How many of [linePoints] are on [mapLayer]. */
     private var drawnPoints = 0
@@ -91,6 +94,7 @@ internal class MapDesignRender private constructor(
         strokeWidth = width * 0.0065f
     }
 
+    private val backgroundPaint = Paint().apply { color = RenderColors.mapBackground }
     private val fadePaint = Paint().apply {
         shader = LinearGradient(
             0f, mapHeight * 0.78f, 0f, mapHeight, Color.TRANSPARENT, RenderColors.mapBackground, Shader.TileMode.CLAMP
@@ -123,7 +127,9 @@ internal class MapDesignRender private constructor(
         // Sized once for the final values, so that text doesn't shrink while a video plays.
         val (number, unit) = split(distanceText(allPoints.size))
         shrinkToFit(distancePaint, number, width - margin * 2 - unitPaint.measureText(" $unit"))
-        val widest = listOf(durationText(allPoints.size), avgSpeedText, maxSpeedText).maxBy { valuePaint.measureText(it) }
+        val highest = data.elevations?.indices?.maxByOrNull { data.elevations[it] } ?: 0
+        val widest = listOf(durationText(allPoints.size), avgSpeedText, lastStatText(highest + 1))
+            .maxBy { valuePaint.measureText(it) }
         shrinkToFit(valuePaint, widest, columnWidth * 0.88f)
         shrinkToFit(titlePaint, data.title, width - margin * 3 - wordmarkPaint.measureText(WORDMARK))
     }
@@ -145,11 +151,8 @@ internal class MapDesignRender private constructor(
         if (hasRoute) {
             updateMapLayer(visibleCount)
             canvas.drawBitmap(mapLayer, 0f, 0f, null)
-            canvas.drawRect(0f, mapHeight * 0.78f, width.toFloat(), mapHeight + 1f, fadePaint)
         }
-        canvas.drawRect(0f, 0f, width.toFloat(), height * 0.12f, headerFadePaint)
-        canvas.drawText(data.title, margin, height * 0.052f, titlePaint)
-        canvas.drawText(WORDMARK, width - margin, height * 0.052f, wordmarkPaint)
+        drawFadesAndTitle(canvas)
 
         if (hasRoute) {
             if (data.showStops) drawStops(canvas, visibleCount) else drawEndpoints(canvas, visibleCount)
@@ -158,7 +161,30 @@ internal class MapDesignRender private constructor(
         } else {
             canvas.drawText("No route data", width / 2f, mapHeight / 2f, emptyPaint)
         }
-        drawStats(canvas, visibleCount)
+        drawStatLabels(canvas)
+        drawNumbers(canvas, visibleCount)
+    }
+
+    // The parts that [FlyoverRender] puts around its 3D view.
+
+    /** Everything that stays the same from frame to frame, with nothing where the map goes. */
+    fun drawFixedParts(canvas: Canvas) {
+        drawFadesAndTitle(canvas)
+        canvas.drawRect(0f, mapHeight, width.toFloat(), height.toFloat(), backgroundPaint)
+        drawStatLabels(canvas)
+    }
+
+    fun drawDayCaption(canvas: Canvas, dayIndex: Int, daySegmentProgress: Float) =
+        drawCaption(canvas, dayIndex, dayFadeAlpha(daySegmentProgress))
+
+    fun routeColorAt(pointIndex: Int): Int = coloring.colorAt(pointIndex)
+    fun routeColors(): IntArray = IntArray(allPoints.size, ::routeColorAt)
+
+    private fun drawFadesAndTitle(canvas: Canvas) {
+        if (hasRoute) canvas.drawRect(0f, mapHeight * 0.78f, width.toFloat(), mapHeight + 1f, fadePaint)
+        canvas.drawRect(0f, 0f, width.toFloat(), height * 0.12f, headerFadePaint)
+        canvas.drawText(data.title, margin, height * 0.052f, titlePaint)
+        canvas.drawText(WORDMARK, width - margin, height * 0.052f, wordmarkPaint)
     }
 
     private fun updateMapLayer(visibleCount: Int) {
@@ -191,33 +217,43 @@ internal class MapDesignRender private constructor(
         mapLayerCanvas.drawPath(path, linePaint)
     }
 
-    private fun drawStats(canvas: Canvas, visibleCount: Int) {
-        val (number, unit) = split(distanceText(visibleCount))
+    private fun drawStatLabels(canvas: Canvas) {
         canvas.drawText("Distance", margin, height * 0.738f, labelPaint)
-        canvas.drawText(number, margin, height * 0.81f, distancePaint)
-        canvas.drawText(unit, margin + distancePaint.measureText("$number "), height * 0.81f, unitPaint)
 
         val top = height * 0.84f
         val bottom = height * 0.925f
         canvas.drawLine(margin, top, width - margin, top, dividerPaint)
         canvas.drawLine(margin, bottom, width - margin, bottom, dividerPaint)
-        drawColumn(canvas, 0, "Time on road", durationText(visibleCount))
-        drawColumn(canvas, 1, "Avg speed", avgSpeedText)
-        drawColumn(canvas, 2, "Max speed", maxSpeedText)
+        val labels = listOf("Time on road", "Avg speed", if (data.showElevation) "Elevation" else "Max speed")
+        labels.forEachIndexed { column, label ->
+            if (column > 0) {
+                val lineX = margin + columnWidth * column
+                canvas.drawLine(lineX, top, lineX, bottom, dividerPaint)
+            }
+            canvas.drawText(label, columnX(column), height * 0.868f, labelPaint)
+        }
 
         canvas.drawText(CREDIT_LINE_1, width / 2f, height * 0.951f, creditPaint)
         canvas.drawText(CREDIT_LINE_2, width / 2f, height * 0.967f, creditPaint)
     }
 
-    private fun drawColumn(canvas: Canvas, index: Int, label: String, value: String) {
-        val x = margin + columnWidth * index + if (index > 0) columnWidth * 0.12f else 0f
-        if (index > 0) {
-            val lineX = margin + columnWidth * index
-            canvas.drawLine(lineX, height * 0.84f, lineX, height * 0.925f, dividerPaint)
-        }
-        canvas.drawText(label, x, height * 0.868f, labelPaint)
-        canvas.drawText(value, x, height * 0.903f, valuePaint)
+    /** The stats' values once [visibleCount] of the route's points are behind the rider. */
+    fun drawNumbers(canvas: Canvas, visibleCount: Int) {
+        val (number, unit) = split(distanceText(visibleCount))
+        canvas.drawText(number, margin, height * 0.81f, distancePaint)
+        canvas.drawText(unit, margin + distancePaint.measureText("$number "), height * 0.81f, unitPaint)
+        val values = listOf(durationText(visibleCount), avgSpeedText, lastStatText(visibleCount))
+        values.forEachIndexed { column, value -> canvas.drawText(value, columnX(column), height * 0.903f, valuePaint) }
     }
+
+    private fun columnX(column: Int): Float = margin + columnWidth * column + if (column > 0) columnWidth * 0.12f else 0f
+
+    private fun lastStatText(visibleCount: Int): String =
+        if (data.showElevation) {
+            data.elevations?.getOrNull(visibleCount - 1)?.let { String.format(Locale.US, "%,d m", it.roundToInt()) } ?: "–"
+        } else {
+            maxSpeedText
+        }
 
     private fun textPaint(size: Float, textColor: Int, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = textColor

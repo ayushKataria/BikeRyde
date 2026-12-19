@@ -76,6 +76,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
     private lateinit var photoDesignSection: View
     private lateinit var showStopsSwitch: MaterialSwitch
     private lateinit var speedColorsSwitch: MaterialSwitch
+    private lateinit var mapVideoSection: View
     private lateinit var stopsSectionViews: List<View>
     private lateinit var coverSectionLabel: View
     private lateinit var coverImageCard: View
@@ -136,6 +137,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         photoDesignSection = view.findViewById(R.id.photoDesignSection)
         showStopsSwitch = view.findViewById(R.id.showStopsSwitch)
         speedColorsSwitch = view.findViewById(R.id.speedColorsSwitch)
+        mapVideoSection = view.findViewById(R.id.mapVideoSection)
         stopsSectionViews = listOf<View>(
             view.findViewById(R.id.stopsSectionLabel),
             view.findViewById(R.id.stopsSectionHint),
@@ -233,6 +235,19 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
             viewModel.speedColors = isChecked
             viewModel.refreshPreview()
         }
+        val flyoverSwitch = view.findViewById<MaterialSwitch>(R.id.flyoverSwitch)
+        flyoverSwitch.isChecked = viewModel.flyover
+        flyoverSwitch.setOnCheckedChangeListener { _, isChecked ->
+            viewModel.flyover = isChecked
+            viewModel.refreshPreview()
+        }
+        val lastStatGroup = view.findViewById<MaterialButtonToggleGroup>(R.id.lastStatToggleGroup)
+        lastStatGroup.check(if (viewModel.showElevation) R.id.lastStatElevationButton else R.id.lastStatMaxSpeedButton)
+        lastStatGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            viewModel.showElevation = checkedId == R.id.lastStatElevationButton
+            viewModel.refreshPreview()
+        }
         updateDesignControls()
     }
 
@@ -251,6 +266,7 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
         photoDesignSection.isVisible = isPhoto
         showStopsSwitch.isVisible = isMap || (isPhoto && isVideo)
         speedColorsSwitch.isVisible = isMap
+        mapVideoSection.isVisible = isMap && isVideo
 
         // A photo image never names stops. A photo video with stops off doesn't either, but on a
         // single-day ride these rows are also where each stop's photo is picked.
@@ -531,6 +547,8 @@ class RenderEditFragment : Fragment(R.layout.fragment_render_edit) {
                     .putString(VideoRenderWorker.KEY_DESIGN, viewModel.design.name)
                     .putBoolean(VideoRenderWorker.KEY_SHOW_STOPS, viewModel.showStops)
                     .putBoolean(VideoRenderWorker.KEY_SPEED_COLORS, viewModel.speedColors)
+                    .putBoolean(VideoRenderWorker.KEY_FLYOVER, viewModel.flyover)
+                    .putBoolean(VideoRenderWorker.KEY_SHOW_ELEVATION, viewModel.showElevation)
                     .putString(VideoRenderWorker.KEY_OVERLAY_POSITION, viewModel.overlayPosition.name)
                     .apply {
                         viewModel.previewedPlacement?.let {
